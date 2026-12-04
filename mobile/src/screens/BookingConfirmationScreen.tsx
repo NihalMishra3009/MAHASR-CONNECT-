@@ -1,0 +1,317 @@
+import { Ionicons } from '@expo/vector-icons';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
+import { AppButton } from '../components/AppButton';
+import { AppCard } from '../components/AppCard';
+import { ScreenContainer } from '../components/ScreenContainer';
+import { StatusBadge } from '../components/StatusBadge';
+import { formatCurrencyInr, formatDurationMinutes } from '../constants/stations';
+import { useApp } from '../context/AppContext';
+import { RootStackParamList } from '../navigation/types';
+import { apiClient } from '../services/apiClient';
+import { COLORS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { BookingDetail } from '../types/models';
+
+type ConfirmRoute = RouteProp<RootStackParamList, 'BookingConfirmation'>;
+type ConfirmNav = NativeStackNavigationProp<RootStackParamList, 'BookingConfirmation'>;
+
+export const BookingConfirmationScreen: React.FC = () => {
+  const route = useRoute<ConfirmRoute>();
+  const navigation = useNavigation<ConfirmNav>();
+  const { bookingId } = route.params;
+  const { setSelectedBookingId } = useApp();
+
+  const [booking, setBooking] = useState<BookingDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setSelectedBookingId(bookingId);
+    apiClient
+      .getBooking(bookingId)
+      .then((res) => setBooking(res.booking))
+      .finally(() => setLoading(false));
+  }, [bookingId, setSelectedBookingId]);
+
+  if (loading || !booking) {
+    return (
+      <ScreenContainer title="Booking Confirmation">
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={COLORS.accent} />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
+  return (
+    <ScreenContainer
+      title="Booking Confirmed"
+      subtitle={`Ref ${booking.bookingRef}`}
+      onBack={() => navigation.navigate('MainTabs', { screen: 'HomeTab' })}
+    >
+      <Animated.View entering={ZoomIn.duration(360)} style={styles.heroCenter}>
+        <View style={styles.checkRing}>
+          <Ionicons name="checkmark" size={34} color={COLORS.bg} />
+        </View>
+        <Text style={styles.heroTitle}>Reservation Confirmed</Text>
+        <Text style={styles.heroSub}>
+          Booking Reference <Text style={styles.refCode}>{booking.bookingRef}</Text>
+        </Text>
+        <StatusBadge label="CONFIRMED • QR ISSUED" />
+      </Animated.View>
+
+      <Animated.View entering={FadeInDown.delay(100).duration(320)} style={styles.gap}>
+        <AppCard elevated highlighted>
+          <Text style={styles.trainTitle}>
+            Train {booking.trainNumber} • {booking.trainName}
+          </Text>
+          <Text style={styles.dateText}>
+            {booking.travelDate} • {booking.coachClass} Class
+          </Text>
+
+          <View style={styles.routeRow}>
+            <View>
+              <Text style={styles.time}>{booking.origin.departureTime}</Text>
+              <Text style={styles.code}>{booking.origin.name}</Text>
+            </View>
+            <View style={styles.midCol}>
+              <Text style={styles.dur}>{formatDurationMinutes(booking.durationMinutes)}</Text>
+              <Ionicons name="arrow-forward" size={18} color={COLORS.accent} />
+            </View>
+            <View style={styles.right}>
+              <Text style={styles.time}>{booking.destination.arrivalTime}</Text>
+              <Text style={styles.code}>{booking.destination.name}</Text>
+            </View>
+          </View>
+
+          <View style={styles.platRow}>
+            <Text style={styles.platInfo}>Platform {booking.assignedPlatform}</Text>
+            <Text style={styles.platInfo}>Gate {booking.boardingGate}</Text>
+          </View>
+        </AppCard>
+
+        <AppCard>
+          <Text style={styles.cardHeading}>Passengers & Seats</Text>
+          {booking.passengers.map((p) => (
+            <View key={p.id} style={styles.paxRow}>
+              <View>
+                <Text style={styles.paxName}>{p.fullName}</Text>
+                <Text style={styles.paxSub}>
+                  {p.age} yrs • {p.gender} • ID ****{p.idLast4}
+                </Text>
+              </View>
+              <View style={styles.seatBadge}>
+                <Text style={styles.seatBadgeText}>
+                  {p.coachCode} / {p.seatNumber}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </AppCard>
+
+        <AppCard>
+          <Text style={styles.cardHeading}>Fare Breakdown</Text>
+          <View style={styles.fareRow}>
+            <Text style={styles.fareLabel}>Base Fare</Text>
+            <Text style={styles.fareValue}>
+              {formatCurrencyInr(booking.fareBreakdown.baseFareTotal)}
+            </Text>
+          </View>
+          <View style={styles.fareRow}>
+            <Text style={styles.fareLabel}>Digital Pass & Platform Fee</Text>
+            <Text style={styles.fareValue}>
+              {formatCurrencyInr(booking.fareBreakdown.convenienceFee)}
+            </Text>
+          </View>
+          <View style={styles.fareRow}>
+            <Text style={styles.fareLabel}>GST (5%)</Text>
+            <Text style={styles.fareValue}>
+              {formatCurrencyInr(booking.fareBreakdown.gstInr)}
+            </Text>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.fareRow}>
+            <Text style={styles.totalLabel}>Total Paid (Illustrative)</Text>
+            <Text style={styles.totalVal}>{formatCurrencyInr(booking.totalFareInr)}</Text>
+          </View>
+        </AppCard>
+
+        <AppButton
+          title="View Scannable QR Ticket"
+          onPress={() => navigation.navigate('QrTicket', { bookingId: booking.id })}
+          icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
+        />
+
+        <View style={styles.btnSplit}>
+          <AppButton
+            title="Station Nav"
+            variant="secondary"
+            style={styles.flex}
+            onPress={() =>
+              navigation.navigate('MainTabs', {
+                screen: 'StationTab',
+              })
+            }
+          />
+          <AppButton
+            title="My Tickets"
+            variant="ghost"
+            style={styles.flex}
+            onPress={() =>
+              navigation.navigate('MainTabs', {
+                screen: 'TicketsTab',
+              })
+            }
+          />
+        </View>
+      </Animated.View>
+    </ScreenContainer>
+  );
+};
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  gap: { gap: SPACING.md },
+  centerBox: {
+    paddingVertical: SPACING.xxxl,
+    alignItems: 'center',
+  },
+  heroCenter: {
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingVertical: SPACING.md,
+  },
+  checkRing: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTitle: {
+    ...TYPOGRAPHY.h1,
+    color: COLORS.textPrimary,
+  },
+  heroSub: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+  },
+  refCode: {
+    color: COLORS.accent,
+    fontWeight: '700',
+  },
+  trainTitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.textPrimary,
+  },
+  dateText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  routeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: SPACING.lg,
+  },
+  time: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  code: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  midCol: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  dur: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.accent,
+  },
+  right: {
+    alignItems: 'flex-end',
+  },
+  platRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderSubtle,
+  },
+  platInfo: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.accent,
+    fontWeight: '600',
+  },
+  cardHeading: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.textPrimary,
+    marginBottom: SPACING.sm,
+  },
+  paxRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
+  },
+  paxName: {
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.textPrimary,
+  },
+  paxSub: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+  },
+  seatBadge: {
+    backgroundColor: COLORS.accentMuted,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  seatBadgeText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.accent,
+    fontWeight: '700',
+  },
+  fareRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  fareLabel: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+  },
+  fareValue: {
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.textPrimary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+    marginVertical: SPACING.sm,
+  },
+  totalLabel: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.textPrimary,
+  },
+  totalVal: {
+    ...TYPOGRAPHY.h2,
+    color: COLORS.accent,
+  },
+  btnSplit: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+  },
+});

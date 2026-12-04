@@ -1,0 +1,686 @@
+import { Ionicons } from '@expo/vector-icons';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import * as Haptics from 'expo-haptics';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { AppButton } from '../components/AppButton';
+import { AppCard } from '../components/AppCard';
+import { AppInput } from '../components/AppInput';
+import { ScreenContainer } from '../components/ScreenContainer';
+import { formatCurrencyInr } from '../constants/stations';
+import { useApp } from '../context/AppContext';
+import { RootStackParamList } from '../navigation/types';
+import { apiClient } from '../services/apiClient';
+import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { CoachLayout, SeatItem } from '../types/models';
+
+type SeatRoute = RouteProp<RootStackParamList, 'CoachSeatSelection'>;
+type SeatNav = NativeStackNavigationProp<RootStackParamList, 'CoachSeatSelection'>;
+
+interface PassengerFormItem {
+  fullName: string;
+  age: string;
+  gender: 'MALE' | 'FEMALE' | 'OTHER';
+  idLast4: string;
+}
+
+export const CoachSeatSelectionScreen: React.FC = () => {
+  const route = useRoute<SeatRoute>();
+  const navigation = useNavigation<SeatNav>();
+  const { train, passengers: passengerCount, initialClass = 'STANDARD' } = route.params;
+  const { user, refreshBookings, refreshNotifications } = useApp();
+
+  const [coaches, setCoaches] = useState<CoachLayout[]>([]);
+  const [selectedCoachCode, setSelectedCoachCode] = useState<string>('');
+  const [selectedSeatIds, setSelectedSeatIds] = useState<number[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [paxForms, setPaxForms] = useState<PassengerFormItem[]>(() =>
+    Array.from({ length: passengerCount }, (_, idx) => ({
+      fullName: idx === 0 && user?.fullName && !user.isGuest ? user.fullName : '',
+      age: '28',
+      gender: 'MALE',
+      idLast4: '4321',
+    }))
+  );
+
+  const loadSeatMap = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.getSeatMap(train.scheduleId, train.travelDate);
+      setCoaches(res.coaches);
+      setSelectedCoachCode((prev) => {
+        if (prev && res.coaches.some((c) => c.coachCode === prev)) return prev;
+        const preferred = res.coaches.find((c) => c.coachClass === initialClass);
+        return preferred?.coachCode ?? res.coaches[0]?.coachCode ?? '';
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [train.scheduleId, train.travelDate, initialClass]);
+
+  useEffect(() => {
+    void loadSeatMap();
+  }, [loadSeatMap]);
+
+  const activeCoach = useMemo(
+    () => coaches.find((c) => c.coachCode === selectedCoachCode) ?? coaches[0],
+    [coaches, selectedCoachCode]
+  );
+
+  const seatLookup = useMemo(() => {
+    const map = new Map<number, { seat: SeatItem; coach: CoachLayout }>();
+    for (const c of coaches) {
+      for (const s of c.seats) {
+        map.set(s.id, { seat: s, coach: c });
+      }
+    }
+    return map;
+  }, [coaches]);
+
+  const toggleSeat = (seat: SeatItem) => {
+    if (seat.status === 'OCCUPIED') return;
+    setError(null);
+    void Haptics.selectionAsync();
+
+    setSelectedSeatIds((prev) => {
+      if (prev.includes(seat.id)) {
+        return prev.filter((id) => id !== seat.id);
+      }
+      if (prev.length >= passengerCount) {
+        return [...prev.slice(1), seat.id];
+      }
+      return [...prev, seat.id];
+    });
+  };
+
+  // Group seats by row for interactive coach matrix
+  const rows = useMemo(() => {
+    if (!activeCoach) return [];
+    const byRow = new Map<number, SeatItem[]>();
+    for (const s of activeCoach.seats) {
+      const list = byRow.get(s.rowNum) ?? [];
+      list.push(s);
+      byRow.set(s.rowNum, list);
+    }
+    return Array.from(byRow.entries()).sort((a, b) => a[0] - b[0]);
+  }, [activeCoach]);
+
+  // Fare Calculation based on selected seats' coach classes
+  const fareSummary = useMemo(() => {
+    let base = 0;
+    for (const sid of selectedSeatIds) {
+      const entry = seatLookup.get(sid);
+      if (entry) {
+        base += train.classes[entry.coach.coachClass].fareInr;
+      }
+    }
+    if (selectedSeatIds.length === 0 && activeCoach) {
+      base = train.classes[activeCoach.coachClass].fareInr * passengerCount;
+    }
+    const convenienceFee = 45 * Math.max(selectedSeatIds.length, passengerCount);
+    const gst = Math.round(base * 0.05);
+    return {
+      base,
+      convenienceFee,
+      gst,
+      total: base + convenienceFee + gst,
+    };
+  }, [selectedSeatIds, seatLookup, train.classes, activeCoach, passengerCount]);
+
+  const handleConfirmBooking = async () => {
+    setError(null);
+    if (selectedSeatIds.length !== passengerCount) {
+      setError(`Please select ${passengerCount} seat(s) to continue.`);
+      return;
+    }
+
+    for (let i = 0; i < paxForms.length; i++) {
+      const p = paxForms[i];
+      if (p.fullName.trim().length < 2) {
+        setError(`Enter full name for Passenger ${i + 1}.`);
+        return;
+      }
+      const ageNum = parseInt(p.age, 10);
+      if (Number.isNaN(ageNum) || ageNum < 1 || ageNum > 120) {
+        setError(`Enter a valid age (1–120) for Passenger ${i + 1}.`);
+        return;
+      }
+      if (!/^\d{4}$/.test(p.idLast4)) {
+        setError(`Enter 4 digits for ID verification of Passenger ${i + 1}.`);
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      // 1. Lock seats to prevent concurrent duplicate booking
+      await apiClient.lockSeats(train.scheduleId, train.travelDate, selectedSeatIds);
+
+      // 2. Determine coach class from first selected seat
+      const firstEntry = seatLookup.get(selectedSeatIds[0]);
+      const coachClass = firstEntry?.coach.coachClass ?? initialClass;
+
+      // 3. Create persistent booking
+      const res = await apiClient.createBooking({
+        scheduleId: train.scheduleId,
+        originCode: train.origin.code,
+        destinationCode: train.destination.code,
+        travelDate: train.travelDate,
+        coachClass,
+        passengers: paxForms.map((p, idx) => ({
+          fullName: p.fullName.trim(),
+          age: parseInt(p.age, 10),
+          gender: p.gender,
+          idType: 'AADHAAR',
+          idLast4: p.idLast4,
+          seatId: selectedSeatIds[idx],
+          accessibilityNeed: user?.accessibilityPrefs.wheelchairAssistance ?? false,
+        })),
+      });
+
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      await Promise.all([refreshBookings(), refreshNotifications()]);
+      navigation.replace('BookingConfirmation', { bookingId: res.booking.id });
+    } catch (e) {
+      setError((e as Error).message);
+      // Reload seat map in case another passenger took the seat
+      await loadSeatMap();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const aisleAfterColIndex =
+    activeCoach?.layoutType === '2+1'
+      ? 1
+      : activeCoach?.layoutType === '2+2'
+      ? 1
+      : 2; // 3+2 -> aisle after 3rd col (index 2)
+
+  return (
+    <ScreenContainer
+      title="Coach & Seat Selection"
+      subtitle={`${train.origin.code} → ${train.destination.code} • Select ${passengerCount} seat(s)`}
+      onBack={() => navigation.goBack()}
+    >
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={COLORS.accent} />
+          <Text style={styles.mutedText}>Loading live coach availability…</Text>
+        </View>
+      ) : (
+        <>
+          {/* Coach Tabs */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.coachTabs}
+          >
+            {coaches.map((c) => {
+              const active = c.coachCode === activeCoach?.coachCode;
+              const availCount = c.seats.filter((s) => s.status === 'AVAILABLE').length;
+              return (
+                <Pressable
+                  key={c.id}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    setSelectedCoachCode(c.coachCode);
+                  }}
+                  style={[styles.coachTab, active && styles.coachTabActive]}
+                >
+                  <Text style={[styles.coachCode, active && styles.coachCodeActive]}>
+                    {c.coachCode}
+                  </Text>
+                  <Text style={styles.coachClass}>{c.coachClass.slice(0, 4)}</Text>
+                  <Text style={styles.coachAvail}>{availCount} free</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* Seat Legend */}
+          <View style={styles.legendRow}>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendSwatch, styles.seatAvailable]} />
+              <Text style={styles.legendText}>Available</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendSwatch, styles.seatSelected]} />
+              <Text style={styles.legendText}>Selected</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendSwatch, styles.seatOccupied]} />
+              <Text style={styles.legendText}>Occupied</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <Ionicons name="accessibility" size={14} color={COLORS.info} />
+              <Text style={styles.legendText}>Accessible</Text>
+            </View>
+          </View>
+
+          {/* Interactive Coach Seat Map */}
+          {activeCoach ? (
+            <AppCard style={styles.coachCard}>
+              <View style={styles.coachNose}>
+                <Ionicons name="arrow-up" size={14} color={COLORS.accent} />
+                <Text style={styles.coachNoseText}>
+                  COACH {activeCoach.coachCode} • {activeCoach.coachClass} ({activeCoach.layoutType}) •{' '}
+                  {formatCurrencyInr(train.classes[activeCoach.coachClass].fareInr)}/seat
+                </Text>
+              </View>
+
+              <View style={styles.seatGrid}>
+                {rows.map(([rowNum, seats]) => (
+                  <View key={rowNum} style={styles.seatRow}>
+                    <Text style={styles.rowLabel}>{rowNum}</Text>
+                    <View style={styles.rowSeats}>
+                      {seats.map((seat, colIdx) => {
+                        const isSelected = selectedSeatIds.includes(seat.id);
+                        const isOccupied = seat.status === 'OCCUPIED';
+                        return (
+                          <React.Fragment key={seat.id}>
+                            <Pressable
+                              disabled={isOccupied}
+                              onPress={() => toggleSeat(seat)}
+                              style={[
+                                styles.seatBox,
+                                isOccupied
+                                  ? styles.seatOccupied
+                                  : isSelected
+                                  ? styles.seatSelected
+                                  : styles.seatAvailable,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.seatNumText,
+                                  isSelected && styles.seatNumSelected,
+                                  isOccupied && styles.seatNumOccupied,
+                                ]}
+                              >
+                                {seat.seatNumber}
+                              </Text>
+                              {seat.isAccessible && !isOccupied ? (
+                                <Ionicons
+                                  name="accessibility"
+                                  size={9}
+                                  color={isSelected ? COLORS.bg : COLORS.info}
+                                />
+                              ) : null}
+                            </Pressable>
+                            {colIdx === aisleAfterColIndex ? (
+                              <View style={styles.aisleGap} />
+                            ) : null}
+                          </React.Fragment>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </AppCard>
+          ) : null}
+
+          {/* Passenger Forms */}
+          <View style={styles.formsSection}>
+            <Text style={styles.sectionTitle}>Passenger Details</Text>
+            {paxForms.map((pax, idx) => {
+              const assignedId = selectedSeatIds[idx];
+              const assigned = assignedId ? seatLookup.get(assignedId) : undefined;
+              return (
+                <AppCard key={idx} style={styles.paxCard}>
+                  <View style={styles.paxCardHeader}>
+                    <Text style={styles.paxCardTitle}>Passenger {idx + 1}</Text>
+                    <Text style={styles.assignedSeatPill}>
+                      {assigned
+                        ? `${assigned.coach.coachCode} • Seat ${assigned.seat.seatNumber}`
+                        : 'Select seat above'}
+                    </Text>
+                  </View>
+
+                  <AppInput
+                    label="Full Name"
+                    placeholder="Full name as on Govt ID"
+                    value={pax.fullName}
+                    onChangeText={(text) =>
+                      setPaxForms((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, fullName: text } : item))
+                      )
+                    }
+                  />
+
+                  <View style={styles.twoCol}>
+                    <AppInput
+                      label="Age"
+                      keyboardType="number-pad"
+                      maxLength={3}
+                      value={pax.age}
+                      containerStyle={styles.flex}
+                      onChangeText={(text) =>
+                        setPaxForms((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, age: text } : item))
+                        )
+                      }
+                    />
+                    <AppInput
+                      label="ID Last 4 Digits"
+                      keyboardType="number-pad"
+                      maxLength={4}
+                      value={pax.idLast4}
+                      containerStyle={styles.flex}
+                      onChangeText={(text) =>
+                        setPaxForms((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, idLast4: text } : item))
+                        )
+                      }
+                    />
+                  </View>
+
+                  <View style={styles.genderRow}>
+                    {(['MALE', 'FEMALE', 'OTHER'] as const).map((g) => (
+                      <Pressable
+                        key={g}
+                        onPress={() =>
+                          setPaxForms((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, gender: g } : item))
+                          )
+                        }
+                        style={[
+                          styles.genderChip,
+                          pax.gender === g && styles.genderChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.genderText,
+                            pax.gender === g && styles.genderTextActive,
+                          ]}
+                        >
+                          {g}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </AppCard>
+              );
+            })}
+          </View>
+
+          {/* Fare Breakdown */}
+          <AppCard elevated style={styles.fareCard}>
+            <Text style={styles.sectionTitle}>Illustrative Fare Summary</Text>
+            <View style={styles.fareLine}>
+              <Text style={styles.fareLabel}>
+                Base Fare ({selectedSeatIds.length || passengerCount} seat(s))
+              </Text>
+              <Text style={styles.fareVal}>{formatCurrencyInr(fareSummary.base)}</Text>
+            </View>
+            <View style={styles.fareLine}>
+              <Text style={styles.fareLabel}>Platform & Digital Pass Fee</Text>
+              <Text style={styles.fareVal}>{formatCurrencyInr(fareSummary.convenienceFee)}</Text>
+            </View>
+            <View style={styles.fareLine}>
+              <Text style={styles.fareLabel}>GST (5%)</Text>
+              <Text style={styles.fareVal}>{formatCurrencyInr(fareSummary.gst)}</Text>
+            </View>
+            <View style={styles.fareDivider} />
+            <View style={styles.fareLine}>
+              <Text style={styles.fareTotalLabel}>Total Payable</Text>
+              <Text style={styles.fareTotalVal}>{formatCurrencyInr(fareSummary.total)}</Text>
+            </View>
+          </AppCard>
+
+          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+          <AppButton
+            title={`Confirm Booking • ${formatCurrencyInr(fareSummary.total)}`}
+            onPress={() => void handleConfirmBooking()}
+            loading={submitting}
+            disabled={selectedSeatIds.length !== passengerCount}
+          />
+        </>
+      )}
+    </ScreenContainer>
+  );
+};
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  centerBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.xxxl,
+    gap: SPACING.md,
+  },
+  mutedText: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+  },
+  coachTabs: {
+    gap: SPACING.sm,
+  },
+  coachTab: {
+    minWidth: 74,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  coachTabActive: {
+    borderColor: COLORS.accent,
+    backgroundColor: COLORS.elevated,
+  },
+  coachCode: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.textPrimary,
+  },
+  coachCodeActive: {
+    color: COLORS.accent,
+  },
+  coachClass: {
+    fontSize: 10,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  coachAvail: {
+    fontSize: 10,
+    color: COLORS.accent,
+    marginTop: 2,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendSwatch: {
+    width: 14,
+    height: 14,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  legendText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+  },
+  coachCard: {
+    gap: SPACING.md,
+  },
+  coachNose: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingBottom: SPACING.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
+  },
+  coachNoseText: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textSecondary,
+  },
+  seatGrid: {
+    gap: SPACING.sm,
+  },
+  seatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  rowLabel: {
+    width: 20,
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+  },
+  rowSeats: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+  },
+  aisleGap: {
+    width: 18,
+  },
+  seatBox: {
+    width: 42,
+    height: 40,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seatAvailable: {
+    backgroundColor: COLORS.bgSecondary,
+    borderColor: COLORS.border,
+  },
+  seatSelected: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
+  },
+  seatOccupied: {
+    backgroundColor: '#101822',
+    borderColor: '#1B2836',
+    opacity: 0.45,
+  },
+  seatNumText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  seatNumSelected: {
+    color: COLORS.bg,
+  },
+  seatNumOccupied: {
+    color: COLORS.textMuted,
+    textDecorationLine: 'line-through',
+  },
+  formsSection: {
+    gap: SPACING.md,
+  },
+  sectionTitle: {
+    ...TYPOGRAPHY.h2,
+    color: COLORS.textPrimary,
+  },
+  paxCard: {
+    gap: SPACING.md,
+  },
+  paxCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  paxCardTitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.textPrimary,
+  },
+  assignedSeatPill: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.accent,
+    fontWeight: '700',
+  },
+  twoCol: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+  },
+  genderRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  genderChip: {
+    flex: 1,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.bgSecondary,
+    alignItems: 'center',
+  },
+  genderChipActive: {
+    borderColor: COLORS.accent,
+    backgroundColor: COLORS.accentMuted,
+  },
+  genderText: {
+    ...TYPOGRAPHY.micro,
+    color: COLORS.textSecondary,
+  },
+  genderTextActive: {
+    color: COLORS.accent,
+  },
+  fareCard: {
+    gap: SPACING.sm,
+  },
+  fareLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  fareLabel: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+  },
+  fareVal: {
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.textPrimary,
+  },
+  fareDivider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+    marginVertical: SPACING.xs,
+  },
+  fareTotalLabel: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.textPrimary,
+  },
+  fareTotalVal: {
+    ...TYPOGRAPHY.h1,
+    color: COLORS.accent,
+  },
+  errorText: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.error,
+    textAlign: 'center',
+  },
+});

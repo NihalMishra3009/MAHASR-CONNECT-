@@ -1,0 +1,17 @@
+{
+  "name": "mahsr-connect",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MAHSR Connect — Integrated Digital Passenger Platform for Mumbai-Ahmedabad High-Speed Rail",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "build:backend": "npm --prefix backend run build",
+    "start:backend": "npm --prefix backend run start",
+    "db:migrate": "npm --prefix backend run db:migrate",
+    "db:seed": "npm --prefix backend run db:seed",
+    "test:backend": "npm --prefix backend test",
+    "start:mobile": "npm --prefix mobile run start",
+    "typecheck:mobile": "npm --prefix mobile run typecheck",
+    "typecheck:backend": "npm --prefix backend run typecheck"
+  }
+}
