@@ -443,12 +443,14 @@ export class TrainSimulatorEngine {
     scheduleId: number,
     newPlatform: number,
     newGate?: string,
-    triggeredBy = 'OPERATIONS'
+    triggeredBy = 'OPERATIONS',
+    stationCode?: string
   ): Promise<SimulationStateSnapshot> {
     const snap = await this.getSnapshot(scheduleId);
     if (!snap) throw new Error(`Schedule ${scheduleId} not found`);
 
     const gateLabel = newGate || `G-${newPlatform}`;
+    const normalizedStation = stationCode?.trim().toUpperCase();
 
     await withTransaction(async (client) => {
       await client.query(
@@ -461,7 +463,16 @@ export class TrainSimulatorEngine {
       await client.query(
         `INSERT INTO simulation_events (schedule_id, train_id, event_type, payload, triggered_by)
          VALUES ($1, $2, 'PLATFORM_CHANGED', $3, $4)`,
-        [scheduleId, snap.trainId, JSON.stringify({ newPlatform, newGate: gateLabel }), triggeredBy]
+        [
+          scheduleId,
+          snap.trainId,
+          JSON.stringify({
+            newPlatform,
+            newGate: gateLabel,
+            stationCode: normalizedStation ?? null,
+          }),
+          triggeredBy,
+        ]
       );
 
       const bookings = await client.query<{
@@ -473,8 +484,10 @@ export class TrainSimulatorEngine {
         `SELECT b.id, b.user_id, b.booking_ref, st.default_boarding_gate_prefix as origin_code
          FROM bookings b
          JOIN stations st ON st.id = b.origin_station_id
-         WHERE b.schedule_id = $1 AND b.journey_state NOT IN ('ONBOARD', 'ARRIVING', 'COMPLETED', 'CANCELLED')`,
-        [scheduleId]
+         WHERE b.schedule_id = $1
+           AND b.journey_state NOT IN ('ONBOARD', 'ARRIVING', 'COMPLETED', 'CANCELLED')
+           AND ($2::text IS NULL OR st.code = $2)`,
+        [scheduleId, normalizedStation ?? null]
       );
 
       for (const b of bookings.rows) {

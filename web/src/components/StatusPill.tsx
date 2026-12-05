@@ -1,0 +1,57 @@
+import React from 'react';
+
+export type StatusTone = 'ontime' | 'boarding' | 'delayed' | 'cancelled' | 'completed' | 'accent';
+
+const TONE_MAP: Record<StatusTone, { color: string; bg: string }> = {
+  ontime: { color: 'var(--status-ontime)', bg: 'var(--status-ontime-bg)' },
+  boarding: { color: 'var(--status-boarding)', bg: 'var(--status-boarding-bg)' },
+  delayed: { color: 'var(--status-delayed)', bg: 'var(--status-delayed-bg)' },
+  cancelled: { color: 'var(--status-cancelled)', bg: 'var(--status-cancelled-bg)' },
+  completed: { color: 'var(--status-completed)', bg: 'var(--status-completed-bg)' },
+  accent: { color: 'var(--accent)', bg: 'var(--accent-muted)' },
+};
+
+export function toneFromSim(phase: string, delayMinutes = 0, boardingStatus = 'NOT_STARTED'): StatusTone {
+  if (delayMinutes > 0) return 'delayed';
+  if (boardingStatus === 'OPEN' || phase === 'BOARDING') return 'boarding';
+  if (phase === 'ARRIVED') return 'completed';
+  if (phase === 'APPROACHING') return 'delayed';
+  return 'ontime';
+}
+
+export function toneFromJourneyState(state: string): StatusTone {
+  switch (state) {
+    case 'CANCELLED':
+      return 'cancelled';
+    case 'COMPLETED':
+      return 'completed';
+    case 'BOARDING':
+    case 'AT_STATION':
+      return 'boarding';
+    case 'ARRIVING':
+      return 'delayed';
+    default:
+      return 'ontime';
+  }
+}
+
+export const StatusPill: React.FC<{
+  label: string;
+  tone?: StatusTone;
+  pulse?: boolean;
+}> = ({ label, tone = 'ontime', pulse = false }) => {
+  const { color, bg } = TONE_MAP[tone];
+  return (
+    <span
+      className="status-pill"
+      style={{
+        color,
+        background: bg,
+        border: `1px solid ${color}44`,
+      }}
+    >
+      {pulse ? <span className="status-dot" style={{ background: color }} /> : null}
+      {label}
+    </span>
+  );
+};

@@ -396,7 +396,7 @@ router.post('/', requireAuth, async (req, res, next) => {
         `SELECT active_platform, boarding_status FROM simulation_states WHERE schedule_id = $1`,
         [body.scheduleId]
       );
-      const assignedPlatform = simState.rows[0]?.active_platform ?? fromStop.default_platform;
+      const assignedPlatform = fromStop.default_platform;
       const boardingGate = `${fromStop.default_gate.split('-').slice(0, 2).join('-')}-${assignedPlatform}`;
       const boardingStatus = simState.rows[0]?.boarding_status ?? 'NOT_STARTED';
 

@@ -47,3 +47,17 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   }
   next();
 }
+
+export function requireOperations(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  if (req.user.role !== 'OPERATIONS_ADMIN') {
+    res.status(403).json({
+      error: 'Operations Control Center access requires OPERATIONS_ADMIN privileges',
+    });
+    return;
+  }
+  next();
+}

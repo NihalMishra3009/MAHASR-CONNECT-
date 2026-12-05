@@ -11,6 +11,9 @@
     "db:seed": "npm --prefix backend run db:seed",
     "test:backend": "npm --prefix backend test",
     "start:mobile": "npm --prefix mobile run start",
+    "dev:web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build",
+    "typecheck:web": "npm --prefix web run typecheck",
     "typecheck:mobile": "npm --prefix mobile run typecheck",
     "typecheck:backend": "npm --prefix backend run typecheck"
   }

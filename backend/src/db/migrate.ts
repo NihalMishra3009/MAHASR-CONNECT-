@@ -3,7 +3,9 @@ import path from 'path';
 import { pool } from './pool';
 
 export async function runMigrations(): Promise<void> {
-  const migrationsDir = path.resolve(__dirname, 'migrations');
+  const localDir = path.resolve(__dirname, 'migrations');
+  const fallbackDir = path.resolve(__dirname, '../../src/db/migrations');
+  const migrationsDir = fs.existsSync(localDir) ? localDir : fallbackDir;
   const files = fs
     .readdirSync(migrationsDir)
     .filter((f) => f.endsWith('.sql'))

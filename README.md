@@ -32,6 +32,7 @@ MAHSR Connect delivers one connected passenger journey across the 12-station Mum
 
 - `backend/` — Node.js + TypeScript + Express + Socket.IO + PostgreSQL 17 API, Train Simulator, Journey State Engine, and HMAC-SHA256 QR Ticket Verification
 - `mobile/` — React Native + Expo SDK 58 + TypeScript + React Navigation + Reanimated v4 Passenger Mobile App (13 complete screens)
+- `web/` — React + Vite + TypeScript Railway Operations Control Center (9 integrated operational modules)
 
 ---
 
@@ -69,10 +70,21 @@ npm run start:mobile
 - **iPhone (Expo Go):** Scan the QR code using the iOS Camera / Expo Go app on the same Wi-Fi network. `mobile/src/config/api.ts` automatically resolves the Expo host LAN IP to `http://<LAN-IP>:4000` (or set `EXPO_PUBLIC_API_URL` in `mobile/.env`).
 - **Android (Expo Go or Emulator):** Scan the QR code in Expo Go, or press `a` for Android Emulator (`10.0.2.2:4000`).
 
-### 4. Verification Commands
+### 4. Start Operations Control Center (Web)
+
+```bash
+npm run dev:web
+```
+
+Open `http://localhost:5173` in your browser and sign in with an `OPERATIONS_ADMIN` account.
+
+### 5. Verification Commands
 
 ```bash
 npm run typecheck:backend
 npm run typecheck:mobile
+npm run typecheck:web
+npm run build:backend
+npm run build:web
 npm run test:backend
 ```

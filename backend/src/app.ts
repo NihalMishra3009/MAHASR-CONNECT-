@@ -8,6 +8,7 @@ import authRoutes from './routes/auth';
 import bookingsRoutes from './routes/bookings';
 import docsRoutes from './routes/docs';
 import notificationsRoutes from './routes/notifications';
+import operationsRoutes from './routes/operations';
 import simulatorRoutes from './routes/simulator';
 import stationsRoutes from './routes/stations';
 import ticketsRoutes from './routes/tickets';
@@ -50,6 +51,7 @@ export function createApp() {
   app.use('/api/bookings', bookingsRoutes);
   app.use('/api/tickets', ticketsRoutes);
   app.use('/api/notifications', notificationsRoutes);
+  app.use('/api/operations', operationsRoutes);
   app.use('/api/simulator', simulatorRoutes);
 
   app.use((_req, res) => {

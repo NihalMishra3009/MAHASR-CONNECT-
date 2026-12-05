@@ -58,6 +58,20 @@ router.get('/', (_req, res) => {
         'POST /api/simulator/:scheduleId/platform-change',
         'POST /api/simulator/:scheduleId/advance',
       ],
+      operations: [
+        'GET /api/operations/overview',
+        'GET /api/operations/trains',
+        'GET /api/operations/trains/:scheduleId',
+        'GET /api/operations/platforms?stationCode=MUM',
+        'POST /api/operations/platforms/assign',
+        'GET /api/operations/bookings',
+        'GET /api/operations/bookings/:id',
+        'POST /api/operations/gate/scan',
+        'GET /api/operations/announcements',
+        'POST /api/operations/announcements',
+        'GET /api/operations/events',
+        'POST /api/operations/simulator/:scheduleId/trigger-approach',
+      ],
     },
   });
 });
