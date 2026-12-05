@@ -35,6 +35,10 @@ export const QrTicketScreen: React.FC = () => {
   } | null>(null);
 
   useEffect(() => {
+    const fromContext = bookings.find((b) => b.id === bookingId);
+    if (fromContext) {
+      setBooking(fromContext);
+    }
     apiClient
       .getBooking(bookingId)
       .then((res) => setBooking(res.booking))
@@ -184,11 +188,21 @@ export const QrTicketScreen: React.FC = () => {
         icon={<Ionicons name="shield-checkmark-outline" size={18} color={COLORS.accent} />}
       />
 
-      <AppButton
-        title="Go to Platform & Boarding"
-        onPress={() => navigation.navigate('PlatformBoarding', { bookingId: booking.id })}
-        icon={<Ionicons name="enter-outline" size={18} color={COLORS.bg} />}
-      />
+      {booking.journeyState === 'ONBOARD' ||
+      booking.journeyState === 'ARRIVING' ||
+      booking.journeyState === 'COMPLETED' ? (
+        <AppButton
+          title="Open Live Journey Mode"
+          onPress={() => navigation.navigate('MainTabs', { screen: 'JourneyTab' })}
+          icon={<Ionicons name="navigate-outline" size={18} color={COLORS.bg} />}
+        />
+      ) : (
+        <AppButton
+          title="Go to Platform & Boarding"
+          onPress={() => navigation.navigate('PlatformBoarding', { bookingId: booking.id })}
+          icon={<Ionicons name="enter-outline" size={18} color={COLORS.bg} />}
+        />
+      )}
     </ScreenContainer>
   );
 };

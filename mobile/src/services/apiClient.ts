@@ -193,12 +193,6 @@ class MahsrApiClient {
     });
   }
 
-  boardTrain(bookingId: string) {
-    return this.request<{ booking: BookingDetail }>(`/api/bookings/${bookingId}/board`, {
-      method: 'POST',
-    });
-  }
-
   cancelBooking(bookingId: string) {
     return this.request<{ booking: BookingDetail }>(`/api/bookings/${bookingId}/cancel`, {
       method: 'POST',
@@ -242,81 +236,10 @@ class MahsrApiClient {
     });
   }
 
-  // Simulator
+  // Simulator (read-only status for passenger live telemetry)
   getSimulatorStatus(scheduleId: number) {
     return this.request<{ simulation: SimulationStateSnapshot; recentEvents: unknown[] }>(
       `/api/simulator/status/${scheduleId}`
-    );
-  }
-
-  startSimulator(scheduleId: number, speedMultiplier?: number) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/start`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ speedMultiplier }),
-      }
-    );
-  }
-
-  pauseSimulator(scheduleId: number) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/pause`,
-      { method: 'POST' }
-    );
-  }
-
-  resetSimulator(scheduleId: number) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/reset`,
-      { method: 'POST' }
-    );
-  }
-
-  setSimulatorSpeed(scheduleId: number, speedMultiplier: number) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/speed`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ speedMultiplier }),
-      }
-    );
-  }
-
-  openBoarding(scheduleId: number) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/open-boarding`,
-      { method: 'POST' }
-    );
-  }
-
-  triggerDelay(scheduleId: number, delayMinutes: number, reason?: string) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/delay`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ delayMinutes, reason }),
-      }
-    );
-  }
-
-  triggerPlatformChange(scheduleId: number, newPlatform: number, newGate?: string) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/platform-change`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ newPlatform, newGate }),
-      }
-    );
-  }
-
-  advanceSimulator(scheduleId: number, deltaSimMinutes: number) {
-    return this.request<{ simulation: SimulationStateSnapshot }>(
-      `/api/simulator/${scheduleId}/advance`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ deltaSimMinutes }),
-      }
     );
   }
 }

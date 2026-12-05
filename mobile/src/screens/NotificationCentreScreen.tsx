@@ -18,6 +18,8 @@ function iconForEvent(eventType: string): {
   switch (eventType) {
     case 'BOARDING_STARTED':
       return { name: 'enter-outline', color: COLORS.accent };
+    case 'PASSENGER_BOARDED':
+      return { name: 'checkmark-circle-outline', color: COLORS.accent };
     case 'PLATFORM_CHANGED':
       return { name: 'swap-horizontal-outline', color: COLORS.warning };
     case 'TRAIN_DELAYED':
@@ -68,6 +70,7 @@ export const NotificationCentreScreen: React.FC = () => {
                   void markNotificationRead(n.id);
                   if (n.bookingId) {
                     if (
+                      n.eventType === 'PASSENGER_BOARDED' ||
                       n.eventType === 'DESTINATION_APPROACHING' ||
                       n.eventType === 'JOURNEY_COMPLETED'
                     ) {

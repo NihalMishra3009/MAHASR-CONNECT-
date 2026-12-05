@@ -34,15 +34,23 @@ export function verifySignedQrTicket(qrPayload: string): {
   valid: boolean;
   data?: SignedQrData;
   signature?: string;
+  tampered?: boolean;
   reason?: string;
 } {
   if (!qrPayload || typeof qrPayload !== 'string') {
-    return { valid: false, reason: 'Empty QR payload' };
+    return { valid: false, tampered: false, reason: 'Empty QR payload' };
   }
 
-  const parts = qrPayload.trim().split('.');
+  const trimmed = qrPayload.trim();
+  const parts = trimmed.split('.');
   if (parts.length !== 3 || parts[0] !== 'MAHSR1') {
-    return { valid: false, reason: 'Unrecognized MAHSR QR format' };
+    return {
+      valid: false,
+      tampered: trimmed.startsWith('MAHSR1'),
+      reason: trimmed.startsWith('MAHSR1')
+        ? 'Tampered or malformed MAHSR QR structure'
+        : 'Unrecognized MAHSR QR format',
+    };
   }
 
   const [, encodedData, providedSig] = parts;
@@ -54,7 +62,11 @@ export function verifySignedQrTicket(qrPayload: string): {
     providedBuf.length !== expectedBuf.length ||
     !crypto.timingSafeEqual(providedBuf, expectedBuf)
   ) {
-    return { valid: false, reason: 'Invalid cryptographic ticket signature' };
+    return {
+      valid: false,
+      tampered: true,
+      reason: 'Tampered QR ticket: cryptographic signature check failed',
+    };
   }
 
   try {
@@ -62,10 +74,10 @@ export function verifySignedQrTicket(qrPayload: string): {
       Buffer.from(encodedData, 'base64url').toString('utf-8')
     ) as SignedQrData;
     if (!decoded.ticketCode || !decoded.bookingRef) {
-      return { valid: false, reason: 'Incomplete ticket claims' };
+      return { valid: false, tampered: true, reason: 'Incomplete or tampered ticket claims' };
     }
     return { valid: true, data: decoded, signature: providedSig };
   } catch {
-    return { valid: false, reason: 'Corrupted QR payload encoding' };
+    return { valid: false, tampered: true, reason: 'Corrupted or tampered QR payload encoding' };
   }
 }

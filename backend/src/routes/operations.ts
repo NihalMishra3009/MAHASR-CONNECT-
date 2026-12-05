@@ -895,7 +895,7 @@ router.post('/gate/scan', async (req, res, next) => {
       if (!qrCheck.valid || !qrCheck.data) {
         res.status(400).json({
           valid: false,
-          code: 'INVALID_TICKET',
+          code: qrCheck.tampered ? 'TAMPERED_TICKET' : 'INVALID_TICKET',
           message: qrCheck.reason || 'Invalid QR ticket payload',
         });
         return;
@@ -951,7 +951,11 @@ router.post('/gate/scan', async (req, res, next) => {
       const b = bRes.rows[0];
 
       if (verifiedSignature && b.qr_signature !== verifiedSignature) {
-        return { outcome: 'INVALID_TICKET' as const, message: 'Cryptographic ticket signature mismatch', row: b };
+        return {
+          outcome: 'TAMPERED_TICKET' as const,
+          message: 'Tampered QR ticket: cryptographic signature mismatch',
+          row: b,
+        };
       }
 
       if (b.journey_state === 'CANCELLED' || b.ticket_status === 'CANCELLED') {
@@ -992,6 +996,12 @@ router.post('/gate/scan', async (req, res, next) => {
             row: b,
           };
         }
+      } else if (effectiveBoarding === 'COMPLETED') {
+        return {
+          outcome: 'NOT_ELIGIBLE_FOR_BOARDING' as const,
+          message: `Boarding gate is closed for Train ${b.train_number} (train has already departed).`,
+          row: b,
+        };
       }
 
       // Transition cleanly through BOARDING -> ONBOARD
@@ -1035,9 +1045,30 @@ router.post('/gate/scan', async (req, res, next) => {
         ]
       );
 
-      const paxRes = await client.query(
+      const paxRes = await client.query<{ full_name: string; coach_code: string; seat_number: string }>(
         `SELECT full_name, coach_code, seat_number FROM passengers WHERE booking_id = $1`,
         [b.booking_id]
+      );
+
+      const seatSummary = paxRes.rows.map((p) => `${p.coach_code}-${p.seat_number}`).join(', ');
+      await createNotification(
+        {
+          userId: b.user_id,
+          bookingId: b.booking_id,
+          trainId: b.train_id,
+          eventType: 'PASSENGER_BOARDED',
+          title: `Boarded • Train ${b.train_number}`,
+          body: `Gate ${usedGate} verified your QR pass (${seatSummary || b.booking_ref}). Live Journey Mode is now active.`,
+          metadata: {
+            scheduleId: b.schedule_id,
+            bookingRef: b.booking_ref,
+            platform: b.assigned_platform,
+            gate: usedGate,
+            journeyState: 'ONBOARD',
+          },
+          dedupeKey: `PASSENGER_BOARDED:${b.booking_id}`,
+        },
+        client
       );
 
       return {
@@ -1051,7 +1082,7 @@ router.post('/gate/scan', async (req, res, next) => {
 
     if (found.outcome !== 'VALID_BOARDED') {
       const status =
-        found.outcome === 'INVALID_TICKET'
+        found.outcome === 'INVALID_TICKET' || found.outcome === 'TAMPERED_TICKET'
           ? 400
           : found.outcome === 'WRONG_TRAIN' || found.outcome === 'CANCELLED_BOOKING' || found.outcome === 'ALREADY_BOARDED' || found.outcome === 'NOT_ELIGIBLE_FOR_BOARDING'
           ? 409

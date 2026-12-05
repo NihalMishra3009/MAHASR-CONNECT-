@@ -87,6 +87,7 @@ router.post('/validate', async (req, res, next) => {
     if (!sigCheck.valid || !sigCheck.data) {
       res.status(400).json({
         valid: false,
+        code: sigCheck.tampered ? 'TAMPERED_TICKET' : 'INVALID_TICKET',
         reason: sigCheck.reason || 'Invalid QR ticket',
       });
       return;
@@ -107,6 +108,7 @@ router.post('/validate', async (req, res, next) => {
     if (dbRes.rowCount === 0) {
       res.status(404).json({
         valid: false,
+        code: 'INVALID_TICKET',
         reason: 'Ticket not found in MAHSR registry',
       });
       return;
@@ -116,7 +118,8 @@ router.post('/validate', async (req, res, next) => {
     if (row.qr_signature !== sigCheck.signature) {
       res.status(400).json({
         valid: false,
-        reason: 'Ticket signature mismatch',
+        code: 'TAMPERED_TICKET',
+        reason: 'Tampered QR ticket: signature mismatch',
       });
       return;
     }

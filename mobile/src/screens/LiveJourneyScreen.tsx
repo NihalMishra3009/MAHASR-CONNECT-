@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -21,7 +21,6 @@ import {
 } from '../constants/journeyStates';
 import { useApp } from '../context/AppContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { apiClient } from '../services/apiClient';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 type JourneyNav = CompositeNavigationProp<
@@ -31,8 +30,7 @@ type JourneyNav = CompositeNavigationProp<
 
 export const LiveJourneyScreen: React.FC = () => {
   const navigation = useNavigation<JourneyNav>();
-  const { activeBooking, simulationBySchedule, refreshBookings, refreshSimulation } = useApp();
-  const [busy, setBusy] = useState(false);
+  const { activeBooking, simulationBySchedule, refreshSimulation } = useApp();
 
   const sim = activeBooking
     ? simulationBySchedule[activeBooking.scheduleId] ?? activeBooking.simulation
@@ -87,31 +85,27 @@ export const LiveJourneyScreen: React.FC = () => {
           <StatusBadge label={`STATUS: ${meta.label}`} color={meta.color} backgroundColor={meta.bg} />
           <Text style={styles.lockTitle}>Board Train to Activate Journey Mode</Text>
           <Text style={styles.lockBody}>
-            For passenger safety and journey state integrity, live onboard telemetry only activates after you scan your QR pass and board at Platform {activeBooking.assignedPlatform}.
+            Live onboard telemetry activates automatically as soon as the gate operator scans your digital QR ticket at Platform {activeBooking.assignedPlatform} ({activeBooking.boardingGate}).
           </Text>
           <AppButton
-            title="Go to Platform & Boarding"
+            title="Show Digital QR Ticket"
+            onPress={() =>
+              navigation.navigate('QrTicket', { bookingId: activeBooking.id })
+            }
+            icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
+          />
+          <AppButton
+            title="Platform & Gate Status"
+            variant="secondary"
             onPress={() =>
               navigation.navigate('PlatformBoarding', { bookingId: activeBooking.id })
             }
-            icon={<Ionicons name="enter-outline" size={18} color={COLORS.bg} />}
+            icon={<Ionicons name="enter-outline" size={18} color={COLORS.accent} />}
           />
         </AppCard>
       </ScreenContainer>
     );
   }
-
-  const runSimAction = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    try {
-      await fn();
-      await Promise.all([refreshSimulation(activeBooking.scheduleId), refreshBookings()]);
-    } catch (e) {
-      Alert.alert('Simulator Error', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const progressPct = Math.round((sim?.progressRatio ?? 0) * 100);
   const firstPax = activeBooking.passengers[0];
@@ -216,85 +210,6 @@ export const LiveJourneyScreen: React.FC = () => {
               </View>
             );
           })}
-        </View>
-      </AppCard>
-
-      {/* Backend Train Simulator Controls */}
-      <AppCard style={styles.simCard}>
-        <View style={styles.simHeader}>
-          <View>
-            <Text style={styles.simTitle}>Backend Train Simulator</Text>
-            <Text style={styles.simSub}>
-              Single-source-of-truth engine ({sim?.isRunning ? 'RUNNING' : 'PAUSED'})
-            </Text>
-          </View>
-          <StatusBadge
-            label={sim?.isRunning ? 'ACTIVE' : 'PAUSED'}
-            color={sim?.isRunning ? COLORS.accent : COLORS.textSecondary}
-            backgroundColor={COLORS.bgSecondary}
-          />
-        </View>
-
-        <View style={styles.btnRow}>
-          <AppButton
-            title={sim?.isRunning ? 'Pause' : 'Start Run'}
-            compact
-            style={styles.flex}
-            loading={busy}
-            onPress={() =>
-              void runSimAction(() =>
-                sim?.isRunning
-                  ? apiClient.pauseSimulator(activeBooking.scheduleId)
-                  : apiClient.startSimulator(activeBooking.scheduleId, 120)
-              )
-            }
-          />
-          <AppButton
-            title="Advance +20m"
-            variant="secondary"
-            compact
-            style={styles.flex}
-            loading={busy}
-            onPress={() =>
-              void runSimAction(() => apiClient.advanceSimulator(activeBooking.scheduleId, 20))
-            }
-          />
-          <AppButton
-            title="+10m Delay"
-            variant="ghost"
-            compact
-            style={styles.flex}
-            loading={busy}
-            onPress={() =>
-              void runSimAction(() =>
-                apiClient.triggerDelay(activeBooking.scheduleId, 10, 'Corridor speed check')
-              )
-            }
-          />
-        </View>
-
-        <View style={styles.speedChips}>
-          {[60, 120, 240].map((sp) => (
-            <Pressable
-              key={sp}
-              onPress={() =>
-                void runSimAction(() => apiClient.setSimulatorSpeed(activeBooking.scheduleId, sp))
-              }
-              style={[
-                styles.speedChip,
-                sim?.speedMultiplier === sp && styles.speedChipActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.speedChipText,
-                  sim?.speedMultiplier === sp && styles.speedChipTextActive,
-                ]}
-              >
-                {sp}× Clock
-              </Text>
-            </Pressable>
-          ))}
         </View>
       </AppCard>
     </ScreenContainer>

@@ -1,8 +1,8 @@
 import QRCode from 'qrcode';
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Rect } from 'react-native-svg';
-import { RADII, SPACING } from '../theme/tokens';
+import Svg, { Path, Rect } from 'react-native-svg';
+import { RADII } from '../theme/tokens';
 
 interface QrCodeMatrixProps {
   value: string;
@@ -10,38 +10,43 @@ interface QrCodeMatrixProps {
 }
 
 export const QrCodeMatrix: React.FC<QrCodeMatrixProps> = ({ value, size = 200 }) => {
-  const { modules, count } = useMemo(() => {
+  const { pathData, count } = useMemo(() => {
     const qr = QRCode.create(value || 'MAHSR-EMPTY', {
       errorCorrectionLevel: 'M',
     });
     const moduleCount = qr.modules.size;
-    const cells: Array<{ x: number; y: number }> = [];
+    const cellSize = size / moduleCount;
+    const segments: string[] = [];
+
     for (let r = 0; r < moduleCount; r++) {
-      for (let c = 0; c < moduleCount; c++) {
-        if (qr.modules.get(r, c)) {
-          cells.push({ x: c, y: r });
+      let c = 0;
+      while (c < moduleCount) {
+        if (!qr.modules.get(r, c)) {
+          c++;
+          continue;
         }
+        const startC = c;
+        while (c < moduleCount && qr.modules.get(r, c)) {
+          c++;
+        }
+        const x = (startC * cellSize).toFixed(3);
+        const y = (r * cellSize).toFixed(3);
+        const w = ((c - startC) * cellSize).toFixed(3);
+        const h = (cellSize + 0.04).toFixed(3);
+        segments.push(`M${x} ${y}h${w}v${h}h-${w}z`);
       }
     }
-    return { modules: cells, count: moduleCount };
-  }, [value]);
+    return { pathData: segments.join(''), count: moduleCount };
+  }, [value, size]);
 
-  const cellSize = size / count;
+  // Enforce >= 4-module white quiet zone around the QR matrix for reliable camera detection
+  const quietZone = Math.max(18, Math.ceil((size / count) * 4.5));
 
   return (
-    <View style={[styles.container, { width: size + 24, height: size + 24 }]}>
+    <View style={[styles.container, { padding: quietZone }]}>
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <Rect x={0} y={0} width={size} height={size} fill="#FFFFFF" />
-        {modules.map((cell, idx) => (
-          <Rect
-            key={idx}
-            x={cell.x * cellSize}
-            y={cell.y * cellSize}
-            width={Math.ceil(cellSize * 100) / 100}
-            height={Math.ceil(cellSize * 100) / 100}
-            fill="#090E16"
-          />
-        ))}
+        <Path d={pathData} fill="#000000" />
       </Svg>
     </View>
   );
@@ -51,7 +56,6 @@ const styles = StyleSheet.create({
   container: {
     backgroundColor: '#FFFFFF',
     borderRadius: RADII.lg,
-    padding: SPACING.md,
     alignItems: 'center',
     justifyContent: 'center',
   },

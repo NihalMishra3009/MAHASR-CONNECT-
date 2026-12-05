@@ -69,7 +69,9 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
     assert.ok(train89101);
     scheduleId = train89101.scheduleId;
 
-    await request(app).post(`/api/simulator/${scheduleId}/reset`);
+    await request(app)
+      .post(`/api/simulator/${scheduleId}/reset`)
+      .set('Authorization', `Bearer ${opsToken}`);
 
     // Passenger books a seat on Train 89101
     const seatsRes = await request(app)
@@ -118,7 +120,23 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
     assert.equal(paxBookingAfter.body.booking.assignedPlatform, 2);
 
     // Operator opens boarding and scans passenger QR at gate
-    await request(app).post(`/api/simulator/${scheduleId}/open-boarding`);
+    await request(app)
+      .post(`/api/simulator/${scheduleId}/open-boarding`)
+      .set('Authorization', `Bearer ${opsToken}`);
+
+    const tamperedScan = await request(app)
+      .post('/api/operations/gate/scan')
+      .set('Authorization', `Bearer ${opsToken}`)
+      .send({ qrPayload: qrPayload.slice(0, -4) + 'dead', expectedScheduleId: scheduleId });
+    assert.equal(tamperedScan.status, 400);
+    assert.equal(tamperedScan.body.code, 'TAMPERED_TICKET');
+
+    const invalidScan = await request(app)
+      .post('/api/operations/gate/scan')
+      .set('Authorization', `Bearer ${opsToken}`)
+      .send({ qrPayload: 'NOT-A-VALID-QR', expectedScheduleId: scheduleId });
+    assert.equal(invalidScan.status, 400);
+    assert.equal(invalidScan.body.code, 'INVALID_TICKET');
 
     const wrongTrainScan = await request(app)
       .post('/api/operations/gate/scan')
@@ -168,6 +186,7 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
 
     await request(app)
       .post(`/api/simulator/${scheduleId}/advance`)
+      .set('Authorization', `Bearer ${opsToken}`)
       .send({ deltaSimMinutes: 30 });
 
     const finalBooking = await request(app)
@@ -180,7 +199,9 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
       .post('/api/operations/platforms/assign')
       .set('Authorization', `Bearer ${opsToken}`)
       .send({ scheduleId, stationCode: 'MUM', newPlatform: 1 });
-    await request(app).post(`/api/simulator/${scheduleId}/reset`);
+    await request(app)
+      .post(`/api/simulator/${scheduleId}/reset`)
+      .set('Authorization', `Bearer ${opsToken}`);
   });
 
   it('Enforces station-scoped platform changes, invalid platform/cancelled ticket rejection, and isolated passenger targeting', async () => {

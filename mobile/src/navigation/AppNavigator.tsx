@@ -1,8 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DarkTheme, NavigationContainer, useNavigation } from '@react-navigation/native';
+import {
+  DarkTheme,
+  NavigationContainer,
+  useNavigation,
+  useNavigationContainerRef,
+} from '@react-navigation/native';
 import { createNativeStackNavigator, NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React from 'react';
+import * as Haptics from 'expo-haptics';
+import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { InAppAlertBanner } from '../components/InAppAlertBanner';
 import { useApp } from '../context/AppContext';
@@ -81,10 +87,21 @@ const BannerOverlay: React.FC = () => {
 };
 
 export const AppNavigator: React.FC = () => {
-  const { token, isHydrating } = useApp();
+  const { token, isHydrating, justBoardedBookingId, clearJustBoarded } = useApp();
+  const navigationRef = useNavigationContainerRef<RootStackParamList>();
+
+  // Automatically activate Live Journey Mode when operator QR scan transitions passenger to ONBOARD
+  useEffect(() => {
+    if (!token || isHydrating || !justBoardedBookingId) return;
+    if (navigationRef.isReady()) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      navigationRef.navigate('MainTabs', { screen: 'JourneyTab' });
+      clearJustBoarded();
+    }
+  }, [token, isHydrating, justBoardedBookingId, clearJustBoarded, navigationRef]);
 
   return (
-    <NavigationContainer theme={MahsrDarkTheme}>
+    <NavigationContainer ref={navigationRef} theme={MahsrDarkTheme}>
       <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
         <Stack.Navigator
           screenOptions={{

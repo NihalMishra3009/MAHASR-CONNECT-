@@ -10,6 +10,7 @@ const app = createApp();
 
 describe('MAHSR Connect Backend API & Engines', () => {
   let token = '';
+  let opsToken = '';
   let scheduleId = 0;
   let availableSeatId = 0;
   let secondSeatId = 0;
@@ -18,6 +19,11 @@ describe('MAHSR Connect Backend API & Engines', () => {
 
   before(async () => {
     await seedDatabase();
+    const opsLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'ops.control@mahsr-demo.in', password: 'OpsAdmin@2026' });
+    assert.equal(opsLogin.status, 200);
+    opsToken = opsLogin.body.token;
   });
 
   after(async () => {
@@ -168,28 +174,47 @@ describe('MAHSR Connect Backend API & Engines', () => {
       .send({ qrPayload: qrPayload.slice(0, -4) + 'dead' });
     assert.equal(badQr.status, 400);
     assert.equal(badQr.body.valid, false);
+    assert.equal(badQr.body.code, 'TAMPERED_TICKET');
   });
 
   it('Journey State Engine & Simulator lifecycle enforce rules, update platform/ETA, and deduplicate notifications', async () => {
     assert.equal(canTransitionJourneyState('BOOKED', 'ONBOARD'), false);
     assert.equal(canTransitionJourneyState('BOARDING', 'ONBOARD'), true);
 
-    await request(app).post(`/api/simulator/${scheduleId}/reset`);
+    await request(app)
+      .post(`/api/simulator/${scheduleId}/reset`)
+      .set('Authorization', `Bearer ${opsToken}`);
 
-    // Boarding before boarding opens must fail
-    const earlyBoard = await request(app)
+    // Passenger must NOT be able to self-board or open boarding directly
+    const paxOpenAttempt = await request(app)
+      .post(`/api/simulator/${scheduleId}/open-boarding`)
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(paxOpenAttempt.status, 403);
+
+    const paxSelfBoard = await request(app)
       .post(`/api/bookings/${bookingId}/board`)
       .set('Authorization', `Bearer ${token}`);
-    assert.equal(earlyBoard.status, 409);
+    assert.equal(paxSelfBoard.status, 403);
+
+    // Operator gate scan before boarding opens must fail with NOT_ELIGIBLE_FOR_BOARDING
+    const earlyScan = await request(app)
+      .post('/api/operations/gate/scan')
+      .set('Authorization', `Bearer ${opsToken}`)
+      .send({ qrPayload, expectedScheduleId: scheduleId });
+    assert.equal(earlyScan.status, 409);
+    assert.equal(earlyScan.body.code, 'NOT_ELIGIBLE_FOR_BOARDING');
 
     // Platform change updates booking and creates notification
     const platRes = await request(app)
       .post(`/api/simulator/${scheduleId}/platform-change`)
+      .set('Authorization', `Bearer ${opsToken}`)
       .send({ newPlatform: 4, newGate: 'G-BKC-4' });
     assert.equal(platRes.status, 200);
 
-    // Open boarding -> booking becomes BOARDING
-    const openRes = await request(app).post(`/api/simulator/${scheduleId}/open-boarding`);
+    // Operator opens boarding -> booking becomes BOARDING (NOT automatically ONBOARD)
+    const openRes = await request(app)
+      .post(`/api/simulator/${scheduleId}/open-boarding`)
+      .set('Authorization', `Bearer ${opsToken}`);
     assert.equal(openRes.status, 200);
 
     const bAfterOpen = await request(app)
@@ -198,16 +223,19 @@ describe('MAHSR Connect Backend API & Engines', () => {
     assert.equal(bAfterOpen.body.booking.assignedPlatform, 4);
     assert.equal(bAfterOpen.body.booking.journeyState, 'BOARDING');
 
-    // Now passenger boards -> ONBOARD
-    const boardRes = await request(app)
-      .post(`/api/bookings/${bookingId}/board`)
-      .set('Authorization', `Bearer ${token}`);
-    assert.equal(boardRes.status, 200);
-    assert.equal(boardRes.body.booking.journeyState, 'ONBOARD');
+    // Operator scans QR at gate -> booking transitions to ONBOARD
+    const scanRes = await request(app)
+      .post('/api/operations/gate/scan')
+      .set('Authorization', `Bearer ${opsToken}`)
+      .send({ qrPayload, expectedScheduleId: scheduleId, gateId: 'G-BKC-4' });
+    assert.equal(scanRes.status, 200);
+    assert.equal(scanRes.body.valid, true);
+    assert.equal(scanRes.body.ticket.journeyState, 'ONBOARD');
 
     // Trigger delay -> updates ETA
     const delayRes = await request(app)
       .post(`/api/simulator/${scheduleId}/delay`)
+      .set('Authorization', `Bearer ${opsToken}`)
       .send({ delayMinutes: 10, reason: 'Track inspection' });
     assert.equal(delayRes.status, 200);
     assert.equal(delayRes.body.simulation.delayMinutes, 10);
@@ -215,6 +243,7 @@ describe('MAHSR Connect Backend API & Engines', () => {
     // Advance simulation near destination -> APPROACHING -> ARRIVING
     const advApproach = await request(app)
       .post(`/api/simulator/${scheduleId}/advance`)
+      .set('Authorization', `Bearer ${opsToken}`)
       .send({ deltaSimMinutes: 118 });
     assert.equal(advApproach.status, 200);
     assert.equal(advApproach.body.simulation.phase, 'APPROACHING');
@@ -222,6 +251,7 @@ describe('MAHSR Connect Backend API & Engines', () => {
     // Advance simulation to completion -> ARRIVED -> COMPLETED
     const advComplete = await request(app)
       .post(`/api/simulator/${scheduleId}/advance`)
+      .set('Authorization', `Bearer ${opsToken}`)
       .send({ deltaSimMinutes: 30 });
     assert.equal(advComplete.status, 200);
     assert.equal(advComplete.body.simulation.phase, 'ARRIVED');
@@ -240,6 +270,7 @@ describe('MAHSR Connect Backend API & Engines', () => {
     assert.ok(types.includes('BOOKING_CONFIRMED'));
     assert.ok(types.includes('PLATFORM_CHANGED'));
     assert.ok(types.includes('BOARDING_STARTED'));
+    assert.ok(types.includes('PASSENGER_BOARDED'));
     assert.ok(types.includes('TRAIN_DELAYED'));
     assert.ok(types.includes('DESTINATION_APPROACHING'));
     assert.ok(types.includes('JOURNEY_COMPLETED'));
@@ -249,6 +280,8 @@ describe('MAHSR Connect Backend API & Engines', () => {
     assert.ok(secondSeatId > 0);
 
     // Reset simulator so demo starts clean
-    await request(app).post(`/api/simulator/${scheduleId}/reset`);
+    await request(app)
+      .post(`/api/simulator/${scheduleId}/reset`)
+      .set('Authorization', `Bearer ${opsToken}`);
   });
 });

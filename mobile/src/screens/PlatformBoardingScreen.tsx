@@ -26,7 +26,7 @@ export const PlatformBoardingScreen: React.FC = () => {
   const route = useRoute<BoardingRoute>();
   const navigation = useNavigation<BoardingNav>();
   const { bookingId } = route.params;
-  const { bookings, simulationBySchedule, refreshBookings, refreshNotifications, setSelectedBookingId } =
+  const { bookings, simulationBySchedule, refreshBookings, setSelectedBookingId } =
     useApp();
 
   const [booking, setBooking] = useState<BookingDetail | null>(
@@ -80,45 +80,6 @@ export const PlatformBoardingScreen: React.FC = () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
       Alert.alert('Status Update', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleBoardTrain = async () => {
-    setBusy(true);
-    try {
-      await apiClient.boardTrain(booking.id);
-      await Promise.all([refreshBookings(), refreshNotifications(), loadBooking()]);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      navigation.navigate('MainTabs', { screen: 'JourneyTab' });
-    } catch (e) {
-      Alert.alert('Boarding Gate Check', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDemoOpenBoarding = async () => {
-    setBusy(true);
-    try {
-      await apiClient.openBoarding(booking.scheduleId);
-      await Promise.all([refreshBookings(), refreshNotifications(), loadBooking()]);
-    } catch (e) {
-      Alert.alert('Error', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDemoPlatformChange = async () => {
-    setBusy(true);
-    try {
-      const nextPlat = booking.assignedPlatform === 1 ? 3 : 1;
-      await apiClient.triggerPlatformChange(booking.scheduleId, nextPlat);
-      await Promise.all([refreshBookings(), refreshNotifications(), loadBooking()]);
-    } catch (e) {
-      Alert.alert('Error', (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -204,72 +165,62 @@ export const PlatformBoardingScreen: React.FC = () => {
           />
         ) : null}
 
-        {booking.journeyState === 'ONBOARD' || booking.journeyState === 'ARRIVING' ? (
+        {booking.journeyState === 'ONBOARD' ||
+        booking.journeyState === 'ARRIVING' ||
+        booking.journeyState === 'COMPLETED' ? (
           <AppButton
             title="Open Live Journey Mode"
             onPress={() => navigation.navigate('MainTabs', { screen: 'JourneyTab' })}
             icon={<Ionicons name="navigate-outline" size={18} color={COLORS.bg} />}
           />
         ) : (
-          <AppButton
-            title={
-              boardingStatus === 'OPEN'
-                ? 'Scan QR & Board Train →'
-                : 'Board Train (Waiting for Gate Open)'
-            }
-            onPress={() => void handleBoardTrain()}
-            loading={busy}
-            icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
-          />
+          <>
+            <AppCard style={styles.gateInfoCard}>
+              <View style={styles.gateInfoRow}>
+                <Ionicons
+                  name={boardingStatus === 'OPEN' ? 'qr-code' : 'time-outline'}
+                  size={20}
+                  color={boardingColor}
+                />
+                <Text style={styles.gateInfoTitle}>
+                  {boardingStatus === 'OPEN'
+                    ? `Gate ${booking.boardingGate} Open — Present Your QR Ticket`
+                    : boardingStatus === 'COMPLETED'
+                    ? 'Boarding Gate Closed'
+                    : `Waiting for Operator to Open Gate ${booking.boardingGate}`}
+                </Text>
+              </View>
+              <Text style={styles.gateInfoBody}>
+                {boardingStatus === 'OPEN'
+                  ? 'Show your digital QR pass to the railway gate operator. Live Journey Mode will activate automatically once your ticket is scanned.'
+                  : boardingStatus === 'COMPLETED'
+                  ? 'This train has closed gate boarding. Please contact station staff for assistance.'
+                  : 'You will receive a real-time notification as soon as railway operations opens boarding for this train.'}
+              </Text>
+            </AppCard>
+            <AppButton
+              title={
+                boardingStatus === 'OPEN'
+                  ? 'Show Digital QR Ticket at Gate →'
+                  : 'View Digital QR Ticket'
+              }
+              onPress={() => navigation.navigate('QrTicket', { bookingId: booking.id })}
+              icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
+            />
+          </>
         )}
 
-        <View style={styles.btnSplit}>
-          <AppButton
-            title="Station Map"
-            variant="ghost"
-            compact
-            style={styles.flex}
-            onPress={() =>
-              navigation.navigate('MainTabs', {
-                screen: 'StationTab',
-              })
-            }
-          />
-          <AppButton
-            title="QR Ticket"
-            variant="ghost"
-            compact
-            style={styles.flex}
-            onPress={() => navigation.navigate('QrTicket', { bookingId: booking.id })}
-          />
-        </View>
+        <AppButton
+          title="Station Navigation & Wayfinding"
+          variant="ghost"
+          compact
+          onPress={() =>
+            navigation.navigate('MainTabs', {
+              screen: 'StationTab',
+            })
+          }
+        />
       </View>
-
-      {/* Operations / Simulator Event Trigger Panel for Live Demo */}
-      <AppCard style={styles.opsCard}>
-        <Text style={styles.opsTag}>SIMULATOR & OPERATIONS EVENTS</Text>
-        <Text style={styles.opsSub}>
-          Test real-time platform updates and boarding gate opening synchronized with the backend.
-        </Text>
-        <View style={styles.btnSplit}>
-          <AppButton
-            title="Open Boarding"
-            variant="secondary"
-            compact
-            style={styles.flex}
-            loading={busy}
-            onPress={() => void handleDemoOpenBoarding()}
-          />
-          <AppButton
-            title="Change Platform"
-            variant="secondary"
-            compact
-            style={styles.flex}
-            loading={busy}
-            onPress={() => void handleDemoPlatformChange()}
-          />
-        </View>
-      </AppCard>
     </ScreenContainer>
   );
 };
@@ -320,8 +271,8 @@ const styles = StyleSheet.create({
   coachCellTextActive: { color: COLORS.bg },
   youTag: { fontSize: 8, fontWeight: '800', color: COLORS.bg, marginTop: 1 },
   actionsWrap: { gap: SPACING.sm },
-  btnSplit: { flexDirection: 'row', gap: SPACING.sm },
-  opsCard: { gap: SPACING.sm, borderColor: COLORS.borderSubtle },
-  opsTag: { ...TYPOGRAPHY.micro, color: COLORS.warning },
-  opsSub: { ...TYPOGRAPHY.caption, color: COLORS.textSecondary },
+  gateInfoCard: { gap: SPACING.xs, borderColor: COLORS.borderSubtle },
+  gateInfoRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  gateInfoTitle: { ...TYPOGRAPHY.bodyMedium, color: COLORS.textPrimary, fontWeight: '700', flex: 1 },
+  gateInfoBody: { ...TYPOGRAPHY.caption, color: COLORS.textSecondary },
 });

@@ -37,6 +37,8 @@ interface AppContextValue {
   activeBooking: BookingDetail | null;
   selectedBookingId: string | null;
   setSelectedBookingId: (id: string | null) => void;
+  justBoardedBookingId: string | null;
+  clearJustBoarded: () => void;
   simulationBySchedule: Record<number, SimulationStateSnapshot>;
   notifications: AppNotification[];
   unreadCount: number;
@@ -88,13 +90,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [recentSearches, setRecentSearches] = useState<RecentSearch[]>([]);
   const [isRealtimeConnected, setIsRealtimeConnected] = useState(false);
   const [bannerNotification, setBannerNotification] = useState<AppNotification | null>(null);
+  const [justBoardedBookingId, setJustBoardedBookingId] = useState<string | null>(null);
 
   const seenBannerIds = useRef<Set<string>>(new Set());
+  const prevBookingStatesRef = useRef<Map<string, string>>(new Map());
+  const hasHydratedBookingsRef = useRef(false);
 
   const refreshBookings = useCallback(async () => {
     if (!apiClient) return;
     try {
       const res = await apiClient.getBookings();
+      const prevMap = prevBookingStatesRef.current;
+
+      if (hasHydratedBookingsRef.current) {
+        for (const b of res.bookings) {
+          const prevState = prevMap.get(b.id);
+          if (
+            prevState &&
+            ['BOOKED', 'AT_STATION', 'BOARDING'].includes(prevState) &&
+            b.journeyState === 'ONBOARD'
+          ) {
+            setSelectedBookingId(b.id);
+            setJustBoardedBookingId(b.id);
+          }
+        }
+      }
+
+      const nextMap = new Map<string, string>();
+      for (const b of res.bookings) {
+        nextMap.set(b.id, b.journeyState);
+      }
+      prevBookingStatesRef.current = nextMap;
+      hasHydratedBookingsRef.current = true;
+
       setBookings(res.bookings);
       const sims: Record<number, SimulationStateSnapshot> = {};
       for (const b of res.bookings) {
@@ -308,6 +336,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications([]);
     setUnreadCount(0);
     setSelectedBookingId(null);
+    setJustBoardedBookingId(null);
+    prevBookingStatesRef.current.clear();
+    hasHydratedBookingsRef.current = false;
   }, []);
 
   const setLanguage = useCallback(
@@ -401,6 +432,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeBooking,
     selectedBookingId,
     setSelectedBookingId,
+    justBoardedBookingId,
+    clearJustBoarded: () => setJustBoardedBookingId(null),
     simulationBySchedule,
     notifications,
     unreadCount,

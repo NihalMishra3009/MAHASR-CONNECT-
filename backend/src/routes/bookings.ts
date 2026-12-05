@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireOperations } from '../middleware/auth';
 import { emitScheduleEvent, emitUserEvent } from '../realtime/socketServer';
 import { transitionBookingState } from '../services/journeyState';
 import { createNotification } from '../services/notificationService';
@@ -576,14 +576,14 @@ router.post('/:id/arrive-station', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/:id/board', requireAuth, async (req, res, next) => {
+router.post('/:id/board', requireAuth, requireOperations, async (req, res, next) => {
   try {
     const bookingId = String(req.params.id);
-    const userId = req.user!.userId;
 
     const result = await withTransaction(async (client) => {
       const bRes = await client.query<{
         id: string;
+        user_id: string;
         schedule_id: number;
         journey_state: string;
         assigned_platform: number;
@@ -593,15 +593,15 @@ router.post('/:id/board', requireAuth, async (req, res, next) => {
         train_id: number;
         train_number: string;
       }>(
-        `SELECT b.id, b.schedule_id, b.journey_state, b.assigned_platform, b.boarding_gate, b.boarding_status,
+        `SELECT b.id, b.user_id, b.schedule_id, b.journey_state, b.assigned_platform, b.boarding_gate, b.boarding_status,
                 ss.boarding_status as sim_boarding_status, t.id as train_id, t.train_number
          FROM bookings b
          JOIN schedules s ON s.id = b.schedule_id
          JOIN trains t ON t.id = s.train_id
          LEFT JOIN simulation_states ss ON ss.schedule_id = b.schedule_id
-         WHERE b.id = $1 AND b.user_id = $2
+         WHERE b.id = $1
          FOR UPDATE OF b`,
-        [bookingId, userId]
+        [bookingId]
       );
 
       if (bRes.rowCount === 0) {
@@ -615,7 +615,7 @@ router.post('/:id/board', requireAuth, async (req, res, next) => {
 
       if (effectiveBoardingStatus === 'NOT_STARTED') {
         const err = new Error(
-          'Boarding has not opened yet for this train. Wait for BOARDING_STARTED or open boarding in Simulator Controls.'
+          'Boarding has not opened yet for this train. Open boarding first in Operations Control.'
         ) as Error & { statusCode?: number };
         err.statusCode = 409;
         throw err;
@@ -637,7 +637,7 @@ router.post('/:id/board', requireAuth, async (req, res, next) => {
         bookingId,
         'ONBOARD',
         `Boarded via Platform ${b.assigned_platform}, Gate ${b.boarding_gate}`,
-        'BOARDING_GATE'
+        `OPERATOR:${req.user!.userId}`
       );
 
       await client.query(
@@ -652,21 +652,21 @@ router.post('/:id/board', requireAuth, async (req, res, next) => {
       if (ticketRes.rowCount && ticketRes.rowCount > 0) {
         await client.query(
           `INSERT INTO boarding_records (booking_id, ticket_id, gate_scanned, platform_used, verified_by)
-           VALUES ($1, $2, $3, $4, 'PASSENGER_QR_GATE')`,
-          [bookingId, ticketRes.rows[0].id, b.boarding_gate, b.assigned_platform]
+           VALUES ($1, $2, $3, $4, $5)`,
+          [bookingId, ticketRes.rows[0].id, b.boarding_gate, b.assigned_platform, `OPS_GATE:${req.user!.userId}`]
         );
       }
 
       return b;
     });
 
-    const detail = await fetchBookingDetail(bookingId, userId);
+    const detail = await fetchBookingDetail(bookingId, result.user_id);
     emitScheduleEvent(result.schedule_id, 'PASSENGER_BOARDED', {
       bookingId,
       scheduleId: result.schedule_id,
       platform: result.assigned_platform,
     });
-    emitUserEvent(userId, 'PASSENGER_BOARDED', { booking: detail });
+    emitUserEvent(result.user_id, 'PASSENGER_BOARDED', { booking: detail });
 
     res.json({ booking: detail });
   } catch (err) {

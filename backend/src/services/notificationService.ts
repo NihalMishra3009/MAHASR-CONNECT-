@@ -5,6 +5,7 @@ import { emitUserEvent } from '../realtime/socketServer';
 export type NotificationEventType =
   | 'DEPARTURE_REMINDER'
   | 'BOARDING_STARTED'
+  | 'PASSENGER_BOARDED'
   | 'PLATFORM_CHANGED'
   | 'TRAIN_DELAYED'
   | 'DESTINATION_APPROACHING'
