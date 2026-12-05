@@ -1,13 +1,14 @@
 import {
   Activity,
+  BarChart3,
   Bell,
   ChevronLeft,
   ChevronRight,
-  Cpu,
   LayoutDashboard,
   LogOut,
   Megaphone,
   Menu,
+  MonitorCheck,
   QrCode,
   Radio,
   Settings,
@@ -31,22 +32,73 @@ const NAV_ITEMS = [
   { to: '/bookings', label: 'Passenger Bookings', icon: Ticket },
   { to: '/scanner', label: 'QR Gate Scanner', icon: QrCode },
   { to: '/announcements', label: 'Alerts & Announcements', icon: Megaphone },
-  { to: '/simulator', label: 'Simulation Control', icon: Cpu },
-  { to: '/events', label: 'Event Audit Log', icon: Activity },
-  { to: '/settings', label: 'Operator Settings', icon: Settings },
+  { to: '/monitor', label: 'Live Operations Monitor', icon: MonitorCheck },
+  { to: '/reports', label: 'Operations Reports', icon: BarChart3 },
+  { to: '/events', label: 'Events & Audit', icon: Activity },
+  { to: '/settings', label: 'System Settings', icon: Settings },
 ];
 
-const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
-  '/': { title: 'Operations Overview', subtitle: 'Real-time MAHSR Corridor Telemetry & KPIs' },
-  '/trains': { title: 'Train Management', subtitle: 'Scheduled Bullet Train Fleet & Timetables' },
-  '/tracking': { title: 'Live Train Tracking', subtitle: 'Illustrative 12-Station Schematic Corridor Monitor' },
-  '/platforms': { title: 'Platform Management', subtitle: 'Authoritative Station Platform & Gate Control' },
-  '/bookings': { title: 'Passenger Bookings', subtitle: 'Booking Registry & Journey Lifecycle Status' },
-  '/scanner': { title: 'QR Gate Scanner', subtitle: 'Cryptographic Boarding Validation Terminal' },
-  '/announcements': { title: 'Alerts & Announcements', subtitle: 'Targeted Passenger Communications' },
-  '/simulator': { title: 'Simulation Control Center', subtitle: 'Central Backend Demo Clock & Event Engine' },
-  '/events': { title: 'Operational Event Log', subtitle: 'Persisted System & Operator Audit Trail' },
-  '/settings': { title: 'Settings & Operator Access', subtitle: 'Session, Role & Security Controls' },
+const ROUTE_TITLES: Record<string, { title: string; subtitle: string; crumb: string }> = {
+  '/': {
+    title: 'Overview Dashboard',
+    subtitle: 'Real-time MAHSR Corridor Telemetry & KPIs',
+    crumb: 'Overview Dashboard',
+  },
+  '/trains': {
+    title: 'Train Management',
+    subtitle: 'Scheduled Bullet Train Fleet & Timetables',
+    crumb: 'Train Management',
+  },
+  '/tracking': {
+    title: 'Live Train Tracking',
+    subtitle: 'Illustrative 12-Station Schematic Corridor Monitor',
+    crumb: 'Live Train Tracking',
+  },
+  '/platforms': {
+    title: 'Platform Management',
+    subtitle: 'Authoritative Station Platform & Gate Control',
+    crumb: 'Platform Management',
+  },
+  '/bookings': {
+    title: 'Passenger Bookings',
+    subtitle: 'Booking Registry & Journey Lifecycle Status',
+    crumb: 'Passenger Bookings',
+  },
+  '/scanner': {
+    title: 'QR Gate Scanner',
+    subtitle: 'Cryptographic Boarding Validation Terminal',
+    crumb: 'QR Gate Scanner',
+  },
+  '/announcements': {
+    title: 'Alerts & Announcements',
+    subtitle: 'Targeted Passenger Communications',
+    crumb: 'Alerts & Announcements',
+  },
+  '/monitor': {
+    title: 'Live Operations Monitor',
+    subtitle: 'Active Services, Boarding Progress & Simulator Telemetry',
+    crumb: 'Live Operations Monitor',
+  },
+  '/simulator': {
+    title: 'Simulator Dispatch Console',
+    subtitle: 'Central Backend Demo Clock & Delay Engine',
+    crumb: 'Live Operations Monitor / Simulator',
+  },
+  '/reports': {
+    title: 'Operations Reports',
+    subtitle: 'Adherence, Platform Utilization & Booking Analytics',
+    crumb: 'Operations Reports',
+  },
+  '/events': {
+    title: 'Events & Audit',
+    subtitle: 'Persisted System & Operator Audit Trail',
+    crumb: 'Events & Audit',
+  },
+  '/settings': {
+    title: 'System Settings',
+    subtitle: 'Operator Access, Sync Diagnostics & Corridor Info',
+    crumb: 'System Settings',
+  },
 };
 
 export const ShellLayout: React.FC = () => {
@@ -61,15 +113,23 @@ export const ShellLayout: React.FC = () => {
     signOut,
   } = useOperations();
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 820
+  );
   const [notifOpen, setNotifOpen] = useState(false);
   const location = useLocation();
 
-  const baseRoute = '/' + (location.pathname.split('/')[1] || '');
+  const parts = location.pathname.split('/').filter(Boolean);
+  const baseRoute = '/' + (parts[0] || '');
   const meta = ROUTE_TITLES[baseRoute] ?? {
     title: 'Train Operations Detail',
-    subtitle: 'MAHSR Control Center',
+    subtitle: 'MAHSR Connect Control Center',
+    crumb: 'Operations Detail',
   };
+  const breadcrumbText =
+    baseRoute === '/trains' && parts[1]
+      ? `MAHSR Connect / Train Management / Schedule #${parts[1]}`
+      : `MAHSR Connect / ${meta.crumb}`;
 
   return (
     <div className="ops-shell">
@@ -79,8 +139,8 @@ export const ShellLayout: React.FC = () => {
             <div className="ops-brand-badge">MC</div>
             {!collapsed ? (
               <div>
-                <div className="ops-brand-title">MAHSR CONTROL</div>
-                <div className="ops-brand-sub">Mumbai–Ahmedabad HSR</div>
+                <div className="ops-brand-title">MAHSR CONNECT</div>
+                <div className="ops-brand-sub">HIGH-SPEED RAIL OPERATIONS</div>
               </div>
             ) : null}
           </div>
@@ -146,6 +206,9 @@ export const ShellLayout: React.FC = () => {
               <Menu size={16} />
             </button>
             <div>
+              <nav aria-label="Breadcrumb" style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: '0.03em' }}>
+                {breadcrumbText}
+              </nav>
               <div className="ops-page-title">{meta.title}</div>
               <div className="ops-page-subtitle">{meta.subtitle}</div>
             </div>

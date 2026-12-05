@@ -79,7 +79,7 @@ textarea:focus-visible {
 }
 
 .ops-sidebar {
-  width: 260px;
+  width: 276px;
   flex-shrink: 0;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border-subtle);
@@ -129,8 +129,10 @@ textarea:focus-visible {
 }
 
 .ops-brand-sub {
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--accent);
   white-space: nowrap;
 }
 
@@ -177,10 +179,10 @@ textarea:focus-visible {
 }
 
 .ops-topbar {
-  height: 64px;
+  min-height: 68px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0 24px;
+  padding: 10px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -565,6 +567,285 @@ textarea:focus-visible {
   }
 }
 
+@keyframes pulseGlow {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(105, 214, 176, 0.55);
+  }
+  50% {
+    opacity: 0.85;
+    box-shadow: 0 0 0 6px rgba(105, 214, 176, 0);
+  }
+}
+
 .mono {
   font-family: var(--font-mono);
+}
+
+/* Flagship High-Speed Rail Hero & Visual Banners */
+.hero-showcase {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-secondary);
+  min-height: 270px;
+  display: flex;
+  align-items: stretch;
+  box-shadow: var(--shadow-elevated);
+}
+
+.hero-showcase-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% 46%;
+  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1), filter 500ms ease;
+}
+
+.hero-showcase:hover .hero-showcase-img {
+  transform: scale(1.03);
+}
+
+.hero-showcase-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(102deg, rgba(9, 14, 22, 0.96) 0%, rgba(9, 14, 22, 0.82) 44%, rgba(9, 14, 22, 0.24) 100%),
+    linear-gradient(180deg, rgba(9, 14, 22, 0.12) 0%, rgba(9, 14, 22, 0.72) 100%);
+}
+
+.hero-showcase-body {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 28px 30px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.hero-showcase-copy {
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.corridor-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(9, 14, 22, 0.78);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--accent-border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.corridor-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulseGlow 2.2s infinite;
+}
+
+.hero-showcase-title {
+  font-size: clamp(24px, 2.8vw, 34px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--text-primary);
+}
+
+.hero-showcase-subtitle {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.hero-showcase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.hero-telemetry-glass {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-self: flex-end;
+}
+
+.hero-stat-chip {
+  min-width: 128px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(9, 14, 22, 0.76);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(105, 214, 176, 0.24);
+}
+
+.hero-stat-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.hero-stat-value {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+/* Compact Architectural Sub-page Banner */
+.visual-banner {
+  position: relative;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  min-height: 132px;
+  display: flex;
+  align-items: center;
+  box-shadow: var(--shadow-card);
+}
+
+.visual-banner-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 48%;
+  transition: transform 800ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.visual-banner:hover .visual-banner-img {
+  transform: scale(1.025);
+}
+
+.visual-banner-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, rgba(9, 14, 22, 0.95) 0%, rgba(9, 14, 22, 0.78) 52%, rgba(9, 14, 22, 0.28) 100%);
+}
+
+.visual-banner-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 20px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* Login Split Showcase */
+.login-shell {
+  min-height: 100vh;
+  background: radial-gradient(circle at top right, #142333 0%, #090e16 70%);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.login-grid {
+  width: 100%;
+  max-width: 1040px;
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-elevated);
+  animation: fadeSlideIn 280ms ease-out;
+}
+
+.login-hero-panel {
+  position: relative;
+  min-height: 460px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 30px;
+  overflow: hidden;
+}
+
+.login-hero-panel img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 42% 50%;
+}
+
+.login-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(9, 14, 22, 0.2) 0%, rgba(9, 14, 22, 0.88) 76%, rgba(9, 14, 22, 0.98) 100%);
+}
+
+.login-hero-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.login-form-panel {
+  padding: 36px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--surface-card);
+}
+
+@media (max-width: 900px) {
+  .login-grid {
+    grid-template-columns: 1fr;
+    max-width: 480px;
+  }
+  .login-hero-panel {
+    min-height: 230px;
+    padding: 22px;
+  }
+  .login-form-panel {
+    padding: 26px 22px;
+  }
+  .hero-showcase-body {
+    padding: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-showcase-img,
+  .visual-banner-img,
+  .corridor-live-dot,
+  .login-grid {
+    animation: none;
+    transition: none;
+  }
 }

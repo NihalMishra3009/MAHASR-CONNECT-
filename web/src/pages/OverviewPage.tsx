@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   ArrowRight,
   Clock,
+  Radio,
   RefreshCw,
+  Split,
   TrainFront,
 } from 'lucide-react';
 import React from 'react';
@@ -17,6 +19,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import bulletTrainHero from '../assets/images/bullet-train-hero.jpg';
+import stationConcourse from '../assets/images/station-concourse.jpg';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { opsApi } from '../services/apiClient';
 
@@ -79,6 +83,74 @@ export const OverviewPage: React.FC = () => {
 
   return (
     <>
+      {/* Flagship Bullet Train Corridor Hero */}
+      <section className="hero-showcase" aria-label="MAHSR Corridor Hero">
+        <img
+          src={bulletTrainHero}
+          alt="MAHSR Connect High-Speed Bullet Train on elevated corridor"
+          className="hero-showcase-img"
+        />
+        <div className="hero-showcase-scrim" />
+        <div className="hero-showcase-body">
+          <div className="hero-showcase-copy">
+            <div className="corridor-live-pill">
+              <span className="corridor-live-dot" />
+              <span>MUMBAI BKC ↔ SABARMATI • 508 KM HIGH-SPEED CORRIDOR</span>
+            </div>
+            <h1 className="hero-showcase-title">
+              MAHSR Connect Control Center
+            </h1>
+            <p className="hero-showcase-subtitle">
+              Unified live dispatch for {kpis.totalScheduledTrains} corridor bullet trains — coordinating train status, station platforms, digital QR boarding, and real-time passenger updates.
+            </p>
+            <div className="hero-showcase-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => navigate('/tracking')}
+              >
+                <Radio size={15} /> Live Corridor Map
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => navigate('/trains')}
+              >
+                <TrainFront size={15} /> Manage Fleet
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => navigate('/platforms')}
+              >
+                <Split size={15} /> Platform Control
+              </button>
+            </div>
+          </div>
+
+          <div className="hero-telemetry-glass">
+            <div className="hero-stat-chip">
+              <div className="hero-stat-label">Active Services</div>
+              <div className="hero-stat-value">
+                {kpis.activeTrains} / {kpis.totalScheduledTrains}
+              </div>
+            </div>
+            <div className="hero-stat-chip">
+              <div className="hero-stat-label">On-Time Rate</div>
+              <div className="hero-stat-value">
+                {kpis.totalScheduledTrains > 0
+                  ? `${Math.round((kpis.onTimeTrains / kpis.totalScheduledTrains) * 100)}%`
+                  : '100%'}
+              </div>
+            </div>
+            <div className="hero-stat-chip">
+              <div className="hero-stat-label">Passengers</div>
+              <div className="hero-stat-value">{kpis.passengerBookings}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 8 Real Backend KPI Cards */}
       <div className="kpi-grid">
         {kpiCards.map((k) => (
@@ -254,18 +326,33 @@ export const OverviewPage: React.FC = () => {
       </div>
 
       {/* Platform Overview Cards */}
-      <div className="card">
-        <div className="card-header">
-          <span className="card-title">Platform Overview (Terminals & Key Hubs)</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => navigate('/platforms')}
-          >
-            Open Platform Control <ArrowRight size={14} />
-          </button>
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="visual-banner" style={{ borderRadius: 0, border: 'none', borderBottom: '1px solid var(--border-subtle)', minHeight: 108 }}>
+          <img
+            src={stationConcourse}
+            alt="MAHSR High-Speed Rail Station Concourse and Platforms"
+            className="visual-banner-img"
+          />
+          <div className="visual-banner-scrim" />
+          <div className="visual-banner-content">
+            <div>
+              <div className="card-title" style={{ fontSize: 16 }}>
+                Platform Overview (Terminals & Key Hubs)
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                Authoritative platform & boarding gate status across 12 corridor hubs
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => navigate('/platforms')}
+            >
+              Open Platform Control <ArrowRight size={14} />
+            </button>
+          </div>
         </div>
-        <div className="grid-3" style={{ gap: 12 }}>
+        <div className="grid-3" style={{ gap: 12, padding: 18 }}>
           {(['MUM', 'SRT', 'VDD', 'ADI', 'SBR', 'THN'] as const).map((code) => {
             const stationTrains = trains.filter((t) => t.originCode === code);
             const activeTrain = stationTrains[0];

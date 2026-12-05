@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Search, TrainFront } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import coachInterior from '../assets/images/coach-interior.jpg';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { opsApi } from '../services/apiClient';
 
@@ -35,6 +36,32 @@ export const TrainsPage: React.FC = () => {
 
   return (
     <>
+      <div className="visual-banner">
+        <img
+          src={coachInterior}
+          alt="MAHSR Bullet Train Passenger Cabin"
+          className="visual-banner-img"
+        />
+        <div className="visual-banner-scrim" />
+        <div className="visual-banner-content">
+          <div>
+            <div className="corridor-live-pill" style={{ marginBottom: 6 }}>
+              <span>HIGH-SPEED FLEET OPERATIONS</span>
+            </div>
+            <h2 style={{ fontSize: 18, fontWeight: 700 }}>
+              Mumbai–Ahmedabad Shinkansen-Class Corridor Fleet
+            </h2>
+            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+              Standard, Executive & Business Coach Configurations • Live Schedule & Delay Synchronization
+            </p>
+          </div>
+          <div className="hero-stat-chip">
+            <div className="hero-stat-label">Scheduled Fleet</div>
+            <div className="hero-stat-value">{data?.trains?.length ?? 0} Trains</div>
+          </div>
+        </div>
+      </div>
+
       <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
         <div style={{ position: 'relative', flex: '1 1 240px' }}>
           <Search

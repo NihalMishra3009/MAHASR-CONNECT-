@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, Split } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import stationConcourse from '../assets/images/station-concourse.jpg';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { useOperations } from '../context/OperationsContext';
@@ -89,6 +90,32 @@ export const PlatformsPage: React.FC = () => {
 
   return (
     <>
+      <div className="visual-banner">
+        <img
+          src={stationConcourse}
+          alt="MAHSR High-Speed Station Platform Concourse"
+          className="visual-banner-img"
+        />
+        <div className="visual-banner-scrim" />
+        <div className="visual-banner-content">
+          <div>
+            <div className="corridor-live-pill" style={{ marginBottom: 6 }}>
+              <span>STATION PLATFORM & GATE DISPATCH</span>
+            </div>
+            <h2 style={{ fontSize: 18, fontWeight: 700 }}>
+              {stations.find((s) => s.code === stationCode)?.name ?? stationCode} Terminal Control
+            </h2>
+            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+              Changes sync immediately to Passenger Digital Tickets, Station Navigation & Boarding Alerts
+            </p>
+          </div>
+          <div className="hero-stat-chip">
+            <div className="hero-stat-label">Active Hub</div>
+            <div className="hero-stat-value">{stationCode}</div>
+          </div>
+        </div>
+      </div>
+
       {/* Station Selector Bar */}
       <div
         className="card"

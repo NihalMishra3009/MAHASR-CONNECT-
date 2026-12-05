@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,16 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeInDown,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
@@ -37,8 +28,7 @@ const LANGUAGES: Array<{ code: LanguageCode; label: string; native: string }> = 
 ];
 
 export const SplashOnboardingScreen: React.FC = () => {
-  const { isHydrating, language, setLanguage, signIn, register, continueAsGuest } = useApp();
-  const [showSplash, setShowSplash] = useState(true);
+  const { language, setLanguage, signIn, register, continueAsGuest } = useApp();
   const [mode, setMode] = useState<'welcome' | 'login' | 'register'>('welcome');
 
   const [fullName, setFullName] = useState('');
@@ -47,38 +37,6 @@ export const SplashOnboardingScreen: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  // Animated splash train streak
-  const trainX = useSharedValue(-120);
-  const logoOpacity = useSharedValue(0);
-  const logoScale = useSharedValue(0.92);
-
-  useEffect(() => {
-    logoOpacity.value = withTiming(1, { duration: 480 });
-    logoScale.value = withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) });
-    trainX.value = withRepeat(
-      withSequence(
-        withTiming(260, { duration: 1100, easing: Easing.inOut(Easing.cubic) }),
-        withTiming(-120, { duration: 0 })
-      ),
-      -1,
-      false
-    );
-
-    const timer = setTimeout(() => {
-      setShowSplash(false);
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [logoOpacity, logoScale, trainX]);
-
-  const trainStreakStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: trainX.value }],
-  }));
-
-  const logoAnimStyle = useAnimatedStyle(() => ({
-    opacity: logoOpacity.value,
-    transform: [{ scale: logoScale.value }],
-  }));
 
   const handleGuest = async () => {
     setError(null);
@@ -134,26 +92,6 @@ export const SplashOnboardingScreen: React.FC = () => {
       setLoading(false);
     }
   };
-
-  if (showSplash || isHydrating) {
-    return (
-      <View style={styles.splashContainer}>
-        <Animated.View style={[styles.splashLogoWrap, logoAnimStyle]}>
-          <View style={styles.emblem}>
-            <Ionicons name="flash" size={32} color={COLORS.bg} />
-          </View>
-          <Text style={styles.splashBrand}>MAHSR CONNECT</Text>
-          <Text style={styles.splashSub}>Mumbai – Ahmedabad High-Speed Rail</Text>
-
-          <View style={styles.trackContainer}>
-            <View style={styles.trackBase} />
-            <Animated.View style={[styles.trainPulse, trainStreakStyle]} />
-          </View>
-          <Text style={styles.splashStatus}>Initializing 508 km Corridor…</Text>
-        </Animated.View>
-      </View>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -320,60 +258,6 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
-  },
-  splashContainer: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: SPACING.xxl,
-  },
-  splashLogoWrap: {
-    alignItems: 'center',
-    width: '100%',
-  },
-  emblem: {
-    width: 68,
-    height: 68,
-    borderRadius: 20,
-    backgroundColor: COLORS.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: SPACING.lg,
-  },
-  splashBrand: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-    color: COLORS.textPrimary,
-  },
-  splashSub: {
-    ...TYPOGRAPHY.body,
-    color: COLORS.textSecondary,
-    marginTop: 6,
-  },
-  trackContainer: {
-    width: 240,
-    height: 4,
-    backgroundColor: COLORS.bgSecondary,
-    borderRadius: 2,
-    overflow: 'hidden',
-    marginTop: SPACING.xxl,
-  },
-  trackBase: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: COLORS.border,
-  },
-  trainPulse: {
-    width: 90,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.accent,
-  },
-  splashStatus: {
-    ...TYPOGRAPHY.caption,
-    color: COLORS.textMuted,
-    marginTop: SPACING.md,
   },
   scrollContent: {
     paddingBottom: SPACING.xxxl,

@@ -6,9 +6,11 @@ import { OperationsProvider, useOperations } from './context/OperationsContext';
 import { AnnouncementsPage } from './pages/AnnouncementsPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { EventsAuditPage } from './pages/EventsAuditPage';
+import { LiveOperationsMonitorPage } from './pages/LiveOperationsMonitorPage';
 import { LiveTrackingPage } from './pages/LiveTrackingPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { OperationsReportsPage } from './pages/OperationsReportsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PlatformsPage } from './pages/PlatformsPage';
 import { QrScannerPage } from './pages/QrScannerPage';
@@ -60,6 +62,8 @@ const AppRoutes: React.FC = () => {
         <Route path="/bookings" element={<BookingsPage />} />
         <Route path="/scanner" element={<QrScannerPage />} />
         <Route path="/announcements" element={<AnnouncementsPage />} />
+        <Route path="/monitor" element={<LiveOperationsMonitorPage />} />
+        <Route path="/reports" element={<OperationsReportsPage />} />
         <Route path="/simulator" element={<SimulatorPage />} />
         <Route path="/events" element={<EventsAuditPage />} />
         <Route path="/settings" element={<SettingsPage />} />
