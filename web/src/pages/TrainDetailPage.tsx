@@ -59,7 +59,7 @@ export const TrainDetailPage: React.FC = () => {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-primary btn-sm"
             disabled={actionMut.isPending}
             onClick={() => actionMut.mutate(() => opsApi.openBoarding(t.scheduleId))}
           >
@@ -79,7 +79,7 @@ export const TrainDetailPage: React.FC = () => {
       <div className="card card-elevated">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
           <div>
-            <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>
+            <div style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 700 }}>
               TRAIN #{t.trainNumber} • {t.serviceType.replace('_', ' ')} • {t.direction}
             </div>
             <h2 style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{t.trainName}</h2>
@@ -98,7 +98,7 @@ export const TrainDetailPage: React.FC = () => {
           </div>
           <div className="kpi-card">
             <span className="kpi-label">Next Station</span>
-            <span className="kpi-value mono" style={{ fontSize: 20, color: 'var(--accent)' }}>
+            <span className="kpi-value mono" style={{ fontSize: 20, color: 'var(--primary)' }}>
               {sim.nextStationCode || t.destinationCode}
             </span>
             <span className="kpi-meta">ETA {Math.round(sim.etaNextStationMin)} min</span>
@@ -144,7 +144,7 @@ export const TrainDetailPage: React.FC = () => {
                   <tr key={st.code}>
                     <td className="mono">{st.stopSequence}</td>
                     <td>
-                      <strong>{st.name}</strong> <span className="mono" style={{ color: 'var(--accent)' }}>({st.code})</span>
+                      <strong>{st.name}</strong> <span className="mono" style={{ color: 'var(--primary)' }}>({st.code})</span>
                     </td>
                     <td className="mono">{st.scheduledArrival}</td>
                     <td className="mono">{st.scheduledDeparture}</td>
@@ -165,21 +165,13 @@ export const TrainDetailPage: React.FC = () => {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
               {t.coaches.map((c) => (
-                <div
-                  key={c.id}
-                  style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
+                <div key={c.id} className="sub-surface">
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
-                    <span className="mono" style={{ color: 'var(--accent)' }}>{c.coachCode}</span>
+                    <span className="mono" style={{ color: 'var(--primary)' }}>{c.coachCode}</span>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{c.layoutType}</span>
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4 }}>{c.coachClass}</div>
-                  <div className="mono" style={{ fontSize: 13, marginTop: 6 }}>
+                  <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 6 }}>
                     {c.occupiedCount} / {c.seatCount} seats
                   </div>
                 </div>
@@ -196,17 +188,8 @@ export const TrainDetailPage: React.FC = () => {
                 <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No bookings recorded for this schedule yet.</span>
               ) : (
                 Object.entries(t.bookingSummary).map(([state, count]) => (
-                  <div
-                    key={state}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      background: 'var(--bg-secondary)',
-                      border: '1px solid var(--border-subtle)',
-                      fontSize: 12.5,
-                    }}
-                  >
-                    <strong>{state}:</strong> <span className="mono" style={{ color: 'var(--accent)' }}>{count}</span>
+                  <div key={state} className="sub-surface" style={{ padding: '8px 12px', fontSize: 12.5 }}>
+                    <strong>{state}:</strong> <span className="mono" style={{ color: 'var(--primary)', fontWeight: 700 }}>{count}</span>
                   </div>
                 ))
               )}
@@ -216,7 +199,7 @@ export const TrainDetailPage: React.FC = () => {
           <div className="card">
             <div className="card-header">
               <span className="card-title">Recent Train Events</span>
-              <Radio size={15} color="var(--accent)" />
+              <Radio size={15} color="var(--primary)" />
             </div>
             {t.recentEvents.length === 0 ? (
               <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No simulator events recorded yet.</p>
@@ -225,16 +208,15 @@ export const TrainDetailPage: React.FC = () => {
                 {t.recentEvents.slice(0, 6).map((ev) => (
                   <div
                     key={ev.id}
+                    className="sub-surface"
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
                       fontSize: 12,
-                      padding: '6px 10px',
-                      borderRadius: 8,
-                      background: 'var(--bg-secondary)',
+                      padding: '8px 10px',
                     }}
                   >
-                    <span className="mono" style={{ color: 'var(--accent)' }}>{ev.event_type}</span>
+                    <span className="mono" style={{ color: 'var(--primary)', fontWeight: 600 }}>{ev.event_type}</span>
                     <span className="mono" style={{ color: 'var(--text-muted)' }}>
                       {new Date(ev.created_at).toLocaleTimeString()}
                     </span>

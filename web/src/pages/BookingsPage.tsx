@@ -324,20 +324,20 @@ export const BookingsPage: React.FC = () => {
                   />
                 </div>
 
-                <div className="card" style={{ padding: 12, background: 'var(--bg-secondary)' }}>
+                <div className="sub-surface">
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Assigned Platform & Ticket</div>
                   <div>
                     Platform {String(detail.assignedPlatform)} • Gate {String(detail.boardingGate)} • Fare ₹{String(detail.totalFareInr)}
                   </div>
                   {detail.ticket ? (
-                    <div className="mono" style={{ marginTop: 4, color: 'var(--accent)', fontSize: 12 }}>
+                    <div className="mono" style={{ marginTop: 4, color: 'var(--primary)', fontWeight: 600, fontSize: 12 }}>
                       Ticket: {String((detail.ticket as Record<string, unknown>).ticketCode)} (
                       {String((detail.ticket as Record<string, unknown>).status)})
                     </div>
                   ) : null}
                 </div>
 
-                <div className="card" style={{ padding: 12, background: 'var(--bg-secondary)' }}>
+                <div className="sub-surface">
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Passengers (Masked PII)</div>
                   {((detail.passengers as Array<Record<string, unknown>>) ?? []).map((p) => (
                     <div
@@ -347,18 +347,18 @@ export const BookingsPage: React.FC = () => {
                       <span>
                         {String(p.fullName)} ({String(p.age)}y, {String(p.gender)} • ID ****{String(p.idLast4)})
                       </span>
-                      <span className="mono" style={{ color: 'var(--accent)', fontWeight: 700 }}>
+                      <span className="mono" style={{ color: 'var(--primary)', fontWeight: 700 }}>
                         {String(p.coachCode)} / {String(p.seatNumber)}
                       </span>
                     </div>
                   ))}
                 </div>
 
-                <div className="card" style={{ padding: 12, background: 'var(--bg-secondary)' }}>
+                <div className="sub-surface">
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Journey State Audit Trail</div>
                   {((detail.journeyHistory as Array<Record<string, unknown>>) ?? []).map((h, i) => (
                     <div key={i} style={{ fontSize: 12, padding: '4px 0', color: 'var(--text-secondary)' }}>
-                      <span className="mono" style={{ color: 'var(--accent)' }}>
+                      <span className="mono" style={{ color: 'var(--primary)', fontWeight: 600 }}>
                         {h.from_state ? `${String(h.from_state)} → ` : ''}
                         {String(h.to_state)}
                       </span>{' '}

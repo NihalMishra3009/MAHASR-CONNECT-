@@ -19,8 +19,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import bulletTrainHero from '../assets/images/bullet-train-hero.jpg';
-import stationConcourse from '../assets/images/station-concourse.jpg';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { opsApi } from '../services/apiClient';
 
@@ -36,9 +34,10 @@ export const OverviewPage: React.FC = () => {
   if (isLoading) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div className="kpi-grid">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="skeleton" style={{ height: 102 }} />
+        <div className="skeleton" style={{ height: 112 }} />
+        <div className="kpi-primary-grid">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="skeleton" style={{ height: 108 }} />
           ))}
         </div>
         <div className="skeleton" style={{ height: 320 }} />
@@ -48,7 +47,7 @@ export const OverviewPage: React.FC = () => {
 
   if (error || !data) {
     return (
-      <div className="card" style={{ borderColor: 'var(--status-cancelled)' }}>
+      <div className="card" style={{ borderColor: 'var(--status-cancelled-border)' }}>
         <h2 style={{ fontSize: 16, marginBottom: 8, color: 'var(--status-cancelled)' }}>
           Unable to load Operations Overview
         </h2>
@@ -64,15 +63,18 @@ export const OverviewPage: React.FC = () => {
 
   const { kpis, trains, alerts, recentEvents } = data;
 
-  const kpiCards = [
-    { label: 'Scheduled Trains', value: kpis.totalScheduledTrains, meta: 'Full 12-station corridor', color: 'var(--text-primary)' },
-    { label: 'Active Trains', value: kpis.activeTrains, meta: 'Boarding / En-route / Approaching', color: 'var(--accent)' },
-    { label: 'On-Time Services', value: kpis.onTimeTrains, meta: 'Zero active delay', color: 'var(--status-ontime)' },
-    { label: 'Delayed Trains', value: kpis.delayedTrains, meta: 'Active schedule delay', color: kpis.delayedTrains > 0 ? 'var(--status-delayed)' : 'var(--text-primary)' },
-    { label: 'Boarding Now', value: kpis.boardingTrains, meta: 'Open gate boarding', color: 'var(--status-boarding)' },
-    { label: 'Completed Runs', value: kpis.completedJourneys, meta: 'Arrived at terminus', color: 'var(--status-completed)' },
-    { label: 'Passenger Bookings', value: kpis.passengerBookings, meta: `${kpis.onboardPassengers} onboard now`, color: 'var(--accent)' },
-    { label: 'Platform Occupancy', value: `${kpis.platformOccupancyPct}%`, meta: `${kpis.occupiedPlatforms} / ${kpis.totalPlatforms} platforms`, color: 'var(--status-boarding)' },
+  const primaryKpis = [
+    { label: 'Active Trains', value: kpis.activeTrains, meta: 'Boarding / En-route / Approaching', color: 'var(--primary)', accent: 'var(--primary)' },
+    { label: 'On-Time Services', value: kpis.onTimeTrains, meta: 'Zero active delay', color: 'var(--status-ontime)', accent: 'var(--status-ontime)' },
+    { label: 'Boarding Now', value: kpis.boardingTrains, meta: 'Open gate boarding', color: 'var(--status-boarding)', accent: 'var(--status-boarding)' },
+    { label: 'Delayed Trains', value: kpis.delayedTrains, meta: 'Active schedule delay', color: kpis.delayedTrains > 0 ? 'var(--status-delayed)' : 'var(--text-primary)', accent: kpis.delayedTrains > 0 ? 'var(--status-delayed)' : 'var(--border-default)' },
+  ];
+
+  const secondaryKpis = [
+    { label: 'Scheduled Trains', value: kpis.totalScheduledTrains, meta: 'Full 12-station corridor' },
+    { label: 'Completed Runs', value: kpis.completedJourneys, meta: 'Arrived at terminus' },
+    { label: 'Passenger Bookings', value: kpis.passengerBookings, meta: `${kpis.onboardPassengers} onboard now` },
+    { label: 'Platform Occupancy', value: `${kpis.platformOccupancyPct}%`, meta: `${kpis.occupiedPlatforms} / ${kpis.totalPlatforms} platforms` },
   ];
 
   const chartData = trains.map((t) => ({
@@ -83,80 +85,84 @@ export const OverviewPage: React.FC = () => {
 
   return (
     <>
-      {/* Flagship Bullet Train Corridor Hero */}
-      <section className="hero-showcase" aria-label="MAHSR Corridor Hero">
-        <img
-          src={bulletTrainHero}
-          alt="PRAVAHA High-Speed Bullet Train on MAHSR elevated corridor"
-          className="hero-showcase-img"
-        />
-        <div className="hero-showcase-scrim" />
-        <div className="hero-showcase-body">
-          <div className="hero-showcase-copy">
-            <div className="corridor-live-pill">
-              <span className="corridor-live-dot" />
-              <span>MUMBAI BKC ↔ SABARMATI • 508 KM HIGH-SPEED CORRIDOR</span>
-            </div>
-            <h1 className="hero-showcase-title">
-              PRAVAHA Operations Control Centre
-            </h1>
-            <p className="hero-showcase-subtitle">
-              Unified live dispatch for {kpis.totalScheduledTrains} corridor bullet trains — coordinating train status, station platforms, digital QR boarding, and real-time passenger updates.
-            </p>
-            <div className="hero-showcase-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => navigate('/tracking')}
-              >
-                <Radio size={15} /> Live Corridor Map
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => navigate('/trains')}
-              >
-                <TrainFront size={15} /> Manage Fleet
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => navigate('/platforms')}
-              >
-                <Split size={15} /> Platform Control
-              </button>
-            </div>
+      {/* Corridor Command Strip */}
+      <section className="ops-command-strip" aria-label="MAHSR Corridor Overview">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 420px' }}>
+          <div className="corridor-eyebrow">
+            <span className="corridor-eyebrow-bar" />
+            <span>MUMBAI BKC ↔ SABARMATI • 508 KM HIGH-SPEED CORRIDOR</span>
           </div>
+          <h1 style={{ fontSize: 'clamp(20px, 2.2vw, 25px)', fontWeight: 800 }}>
+            PRAVAHA Operations Control Centre
+          </h1>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', maxWidth: 640, lineHeight: 1.5 }}>
+            Unified dispatch for {kpis.totalScheduledTrains} corridor trains — coordinating live schedules, station platforms, digital QR boarding, and corridor telemetry.
+          </p>
+        </div>
 
-          <div className="hero-telemetry-glass">
-            <div className="hero-stat-chip">
-              <div className="hero-stat-label">Active Services</div>
-              <div className="hero-stat-value">
-                {kpis.activeTrains} / {kpis.totalScheduledTrains}
-              </div>
-            </div>
-            <div className="hero-stat-chip">
-              <div className="hero-stat-label">On-Time Rate</div>
-              <div className="hero-stat-value">
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center' }}>
+            <div style={{ textAlign: 'right' }}>
+              <div className="field-label" style={{ marginBottom: 2 }}>On-Time Rate</div>
+              <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: 'var(--status-ontime)' }}>
                 {kpis.totalScheduledTrains > 0
                   ? `${Math.round((kpis.onTimeTrains / kpis.totalScheduledTrains) * 100)}%`
                   : '100%'}
               </div>
             </div>
-            <div className="hero-stat-chip">
-              <div className="hero-stat-label">Passengers</div>
-              <div className="hero-stat-value">{kpis.passengerBookings}</div>
+            <div style={{ width: 1, height: 28, background: 'var(--border-subtle)' }} />
+            <div style={{ textAlign: 'right' }}>
+              <div className="field-label" style={{ marginBottom: 2 }}>Active Fleet</div>
+              <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>
+                {kpis.activeTrains} / {kpis.totalScheduledTrains}
+              </div>
             </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => navigate('/tracking')}
+            >
+              <Radio size={14} /> Live Corridor Map
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => navigate('/trains')}
+            >
+              <TrainFront size={14} /> Manage Fleet
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => navigate('/platforms')}
+            >
+              <Split size={14} /> Platform Control
+            </button>
           </div>
         </div>
       </section>
 
-      {/* 8 Real Backend KPI Cards */}
-      <div className="kpi-grid">
-        {kpiCards.map((k) => (
-          <div key={k.label} className="kpi-card">
+      {/* Primary KPIs */}
+      <div className="kpi-primary-grid">
+        {primaryKpis.map((k) => (
+          <div key={k.label} className="kpi-primary-card" style={{ borderTopColor: k.accent }}>
             <span className="kpi-label">{k.label}</span>
             <span className="kpi-value" style={{ color: k.color }}>
+              {k.value}
+            </span>
+            <span className="kpi-meta">{k.meta}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Secondary Metrics Strip */}
+      <div className="kpi-secondary-strip">
+        {secondaryKpis.map((k) => (
+          <div key={k.label} className="kpi-secondary-cell">
+            <span className="kpi-label">{k.label}</span>
+            <span className="kpi-value" style={{ fontSize: 22, color: 'var(--text-primary)' }}>
               {k.value}
             </span>
             <span className="kpi-meta">{k.meta}</span>
@@ -183,11 +189,16 @@ export const OverviewPage: React.FC = () => {
                 <div
                   key={a.id}
                   onClick={() => navigate(`/trains/${a.scheduleId}`)}
+                  className="sub-surface"
                   style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    background: 'var(--bg-secondary)',
-                    border: `1px solid ${a.severity === 'WARNING' ? 'rgba(245,158,11,0.4)' : 'rgba(56,189,248,0.35)'}`,
+                    borderColor:
+                      a.severity === 'WARNING'
+                        ? 'var(--status-delayed-border)'
+                        : 'var(--status-boarding-border)',
+                    background:
+                      a.severity === 'WARNING'
+                        ? 'var(--status-delayed-bg)'
+                        : 'var(--status-boarding-bg)',
                     cursor: 'pointer',
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -201,11 +212,11 @@ export const OverviewPage: React.FC = () => {
                       color={a.severity === 'WARNING' ? 'var(--status-delayed)' : 'var(--status-boarding)'}
                     />
                     <div>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>{a.title}</div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>{a.title}</div>
                       <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{a.detail}</div>
                     </div>
                   </div>
-                  <ArrowRight size={16} color="var(--text-muted)" />
+                  <ArrowRight size={16} color="var(--text-secondary)" />
                 </div>
               ))}
             </div>
@@ -217,21 +228,22 @@ export const OverviewPage: React.FC = () => {
             <span className="card-title">Corridor Progress & Delay Snapshot</span>
             <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>% Route Complete</span>
           </div>
-          <div style={{ width: '100%', height: 210 }}>
+          <div style={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
               <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e3549" />
-                <XAxis dataKey="name" stroke="#9aaab8" fontSize={11} />
-                <YAxis stroke="#9aaab8" fontSize={11} domain={[0, 100]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="name" stroke="var(--chart-axis)" fontSize={11} />
+                <YAxis stroke="var(--chart-axis)" fontSize={11} domain={[0, 100]} />
                 <Tooltip
                   contentStyle={{
-                    background: '#203448',
-                    border: '1px solid #2c4b66',
+                    background: '#ffffff',
+                    border: '1px solid #e5e7ef',
                     borderRadius: 8,
-                    color: '#f0f4f8',
+                    color: '#101035',
+                    boxShadow: '0 8px 20px rgba(16, 16, 53, 0.08)',
                   }}
                 />
-                <Bar dataKey="progress" name="Progress %" fill="#69d6b0" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="progress" name="Progress %" fill="#3045EE" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -287,7 +299,7 @@ export const OverviewPage: React.FC = () => {
                   >
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <TrainFront size={16} color="var(--accent)" />
+                        <TrainFront size={16} color="var(--primary)" />
                         <div>
                           <div className="mono" style={{ fontWeight: 700 }}>{t.trainNumber}</div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{t.trainName}</div>
@@ -327,32 +339,36 @@ export const OverviewPage: React.FC = () => {
 
       {/* Platform Overview Cards */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="visual-banner" style={{ borderRadius: 0, border: 'none', borderBottom: '1px solid var(--border-subtle)', minHeight: 108 }}>
-          <img
-            src={stationConcourse}
-            alt="MAHSR High-Speed Rail Station Concourse and Platforms"
-            className="visual-banner-img"
-          />
-          <div className="visual-banner-scrim" />
-          <div className="visual-banner-content">
-            <div>
-              <div className="card-title" style={{ fontSize: 16 }}>
-                Platform Overview (Terminals & Key Hubs)
-              </div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                Authoritative platform & boarding gate status across 12 corridor hubs
-              </div>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 16,
+            flexWrap: 'wrap',
+            padding: '18px 22px',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-secondary)',
+          }}
+        >
+          <div>
+            <div className="card-title" style={{ fontSize: 16 }}>
+              Platform Overview (Terminals & Key Hubs)
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => navigate('/platforms')}
-            >
-              Open Platform Control <ArrowRight size={14} />
-            </button>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+              Authoritative platform & boarding gate status across 12 corridor hubs
+            </div>
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => navigate('/platforms')}
+          >
+            Open Platform Control <ArrowRight size={14} />
+          </button>
         </div>
-        <div className="grid-3" style={{ gap: 12, padding: 18 }}>
+
+        <div className="grid-3" style={{ gap: 12, padding: 20 }}>
           {(['MUM', 'SRT', 'VDD', 'ADI', 'SBR', 'THN'] as const).map((code) => {
             const stationTrains = trains.filter((t) => t.originCode === code);
             const activeTrain = stationTrains[0];
@@ -360,11 +376,8 @@ export const OverviewPage: React.FC = () => {
               <div
                 key={code}
                 onClick={() => navigate(`/platforms?station=${code}`)}
+                className="sub-surface"
                 style={{
-                  padding: 12,
-                  borderRadius: 10,
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-subtle)',
                   cursor: 'pointer',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -372,7 +385,7 @@ export const OverviewPage: React.FC = () => {
                 }}
               >
                 <div>
-                  <div className="mono" style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                  <div className="mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
                     {code}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -416,25 +429,22 @@ export const OverviewPage: React.FC = () => {
               <div
                 key={ev.id}
                 onClick={() => navigate(`/trains/${ev.scheduleId}`)}
+                className="sub-surface"
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-subtle)',
                   cursor: 'pointer',
                   gap: 12,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <Clock size={15} color="var(--accent)" />
+                  <Clock size={15} color="var(--primary)" />
                   <div>
-                    <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)' }}>
+                    <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--primary)' }}>
                       {ev.eventType}
                     </span>
-                    <span style={{ marginLeft: 8, fontSize: 13 }}>
+                    <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 600 }}>
                       Train {ev.trainNumber} ({ev.trainName})
                     </span>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>

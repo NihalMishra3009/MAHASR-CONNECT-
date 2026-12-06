@@ -25,6 +25,7 @@ import {
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useOperations } from '../context/OperationsContext';
+import { BrandLogo } from './BrandLogo';
 
 interface NavGroup {
   label: string;
@@ -169,19 +170,30 @@ export const ShellLayout: React.FC = () => {
       ? `PRAVAHA / Railway Operations / Train Management / Schedule #${parts[1]}`
       : `PRAVAHA / ${meta.crumb}`;
 
+  const handleNavClick = () => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+      setCollapsed(true);
+    }
+  };
+
   return (
     <div className="ops-shell">
+      {!collapsed ? (
+        <div
+          className="ops-sidebar-backdrop"
+          onClick={() => setCollapsed(true)}
+          aria-hidden="true"
+        />
+      ) : null}
+
       <aside className={`ops-sidebar ${collapsed ? 'collapsed' : ''}`}>
         <div className="ops-sidebar-header">
-          <div className="ops-brand">
-            <div className="ops-brand-badge">PR</div>
-            {!collapsed ? (
-              <div>
-                <div className="ops-brand-title">PRAVAHA</div>
-                <div className="ops-brand-sub">MAHSR CONTROL CENTRE</div>
-              </div>
-            ) : null}
-          </div>
+          <BrandLogo
+            size={collapsed ? 34 : 38}
+            showWordmark={!collapsed}
+            wordmarkSize={16}
+            subtitle={collapsed ? undefined : 'MAHSR Control'}
+          />
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -208,6 +220,7 @@ export const ShellLayout: React.FC = () => {
                     key={item.to}
                     to={item.to}
                     end={item.end}
+                    onClick={handleNavClick}
                     className={({ isActive }) => `ops-nav-item ${isActive ? 'active' : ''}`}
                     title={collapsed ? item.label : undefined}
                   >
@@ -229,6 +242,7 @@ export const ShellLayout: React.FC = () => {
             ) : null}
             <NavLink
               to="/simulator"
+              onClick={handleNavClick}
               className={({ isActive }) =>
                 `ops-nav-item ops-sim-nav-item ${isActive ? 'active' : ''}`
               }
@@ -240,11 +254,16 @@ export const ShellLayout: React.FC = () => {
           </div>
         ) : null}
 
-        <div style={{ padding: 12, borderTop: '1px solid var(--border-subtle)' }}>
+        <div className="ops-user-footer">
           {!collapsed ? (
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>
               Signed in as <strong style={{ color: 'var(--text-primary)' }}>{user?.fullName}</strong>
-              <div style={{ color: 'var(--accent)', marginTop: 2 }}>{user?.role}</div>
+              <div
+                className="mono"
+                style={{ fontSize: 10.5, color: 'var(--primary)', fontWeight: 700, marginTop: 2 }}
+              >
+                {user?.role}
+              </div>
             </div>
           ) : null}
           <button
@@ -273,7 +292,7 @@ export const ShellLayout: React.FC = () => {
               <Menu size={16} />
             </button>
             <div>
-              <nav aria-label="Breadcrumb" style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: '0.03em' }}>
+              <nav aria-label="Breadcrumb" style={{ fontSize: 11, color: 'var(--primary)', fontWeight: 600, letterSpacing: '0.03em' }}>
                 {breadcrumbText}
               </nav>
               <div className="ops-page-title">{meta.title}</div>
@@ -289,13 +308,14 @@ export const ShellLayout: React.FC = () => {
               <FlaskConical size={12} color="var(--text-muted)" />
               Simulated Env
             </span>
+
             {isStale ? (
               <span
                 className="status-pill"
                 style={{
                   color: 'var(--status-delayed)',
                   background: 'var(--status-delayed-bg)',
-                  border: '1px solid rgba(245,158,11,0.4)',
+                  border: '1px solid var(--status-delayed-border)',
                 }}
               >
                 <ShieldAlert size={13} />
@@ -308,7 +328,7 @@ export const ShellLayout: React.FC = () => {
               style={{
                 color: isWsConnected ? 'var(--status-ontime)' : 'var(--status-delayed)',
                 background: isWsConnected ? 'var(--status-ontime-bg)' : 'var(--status-delayed-bg)',
-                border: `1px solid ${isWsConnected ? 'rgba(56,211,153,0.35)' : 'rgba(245,158,11,0.35)'}`,
+                border: `1px solid ${isWsConnected ? 'var(--status-ontime-border)' : 'var(--status-delayed-border)'}`,
               }}
               title={lastUpdateAt ? `Last update: ${new Date(lastUpdateAt).toLocaleTimeString()}` : ''}
             >
@@ -353,6 +373,7 @@ export const ShellLayout: React.FC = () => {
                       className="btn btn-secondary btn-sm"
                       onClick={() => setNotifOpen(false)}
                       style={{ padding: 4 }}
+                      aria-label="Close feed"
                     >
                       <X size={14} />
                     </button>
@@ -366,15 +387,10 @@ export const ShellLayout: React.FC = () => {
                       {recentLiveEvents.slice(0, 10).map((ev, idx) => (
                         <div
                           key={`${ev.eventType}-${ev.timestamp}-${idx}`}
-                          style={{
-                            padding: 8,
-                            borderRadius: 8,
-                            background: 'var(--bg-secondary)',
-                            border: '1px solid var(--border-subtle)',
-                            fontSize: 12,
-                          }}
+                          className="sub-surface"
+                          style={{ padding: 8, fontSize: 12 }}
                         >
-                          <div style={{ fontWeight: 700, color: 'var(--accent)' }}>{ev.eventType}</div>
+                          <div style={{ fontWeight: 700, color: 'var(--primary)' }}>{ev.eventType}</div>
                           <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
                             {ev.scheduleId ? `Schedule #${ev.scheduleId} • ` : ''}
                             {new Date(ev.timestamp).toLocaleTimeString()}
@@ -408,9 +424,9 @@ export const ShellLayout: React.FC = () => {
           return (
             <div key={t.id} className="toast-item" style={{ borderLeftColor: borderColor }}>
               <div>
-                <div style={{ fontSize: 13, fontWeight: 700 }}>{t.title}</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>{t.title}</div>
                 {t.description ? (
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
                     {t.description}
                   </div>
                 ) : null}

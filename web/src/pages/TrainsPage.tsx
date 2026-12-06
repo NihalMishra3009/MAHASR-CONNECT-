@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Search, TrainFront } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import coachInterior from '../assets/images/coach-interior.jpg';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { opsApi } from '../services/apiClient';
 
@@ -36,28 +35,23 @@ export const TrainsPage: React.FC = () => {
 
   return (
     <>
-      <div className="visual-banner">
-        <img
-          src={coachInterior}
-          alt="MAHSR Bullet Train Passenger Cabin"
-          className="visual-banner-img"
-        />
-        <div className="visual-banner-scrim" />
-        <div className="visual-banner-content">
-          <div>
-            <div className="corridor-live-pill" style={{ marginBottom: 6 }}>
-              <span>HIGH-SPEED FLEET OPERATIONS</span>
-            </div>
-            <h2 style={{ fontSize: 18, fontWeight: 700 }}>
-              Mumbai–Ahmedabad Shinkansen-Class Corridor Fleet
-            </h2>
-            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Standard, Executive & Business Coach Configurations • Live Schedule & Delay Synchronization
-            </p>
+      <div className="ops-command-strip">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 420px' }}>
+          <div className="corridor-eyebrow">
+            <span className="corridor-eyebrow-bar" />
+            <span>HIGH-SPEED FLEET OPERATIONS</span>
           </div>
-          <div className="hero-stat-chip">
-            <div className="hero-stat-label">Scheduled Fleet</div>
-            <div className="hero-stat-value">{data?.trains?.length ?? 0} Trains</div>
+          <h2 style={{ fontSize: 21, fontWeight: 800 }}>
+            Mumbai–Ahmedabad Corridor Fleet
+          </h2>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+            Standard, Executive & Business coach configurations with live schedule and delay synchronization.
+          </p>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <div className="field-label" style={{ marginBottom: 2 }}>Scheduled Fleet</div>
+          <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: 'var(--primary)' }}>
+            {data?.trains?.length ?? 0} Trains
           </div>
         </div>
       </div>
@@ -80,7 +74,7 @@ export const TrainsPage: React.FC = () => {
 
         <select
           className="select"
-          style={{ width: 170 }}
+          style={{ width: 190 }}
           value={direction}
           onChange={(e) => setDirection(e.target.value as typeof direction)}
         >
@@ -91,7 +85,7 @@ export const TrainsPage: React.FC = () => {
 
         <select
           className="select"
-          style={{ width: 180 }}
+          style={{ width: 190 }}
           value={serviceType}
           onChange={(e) => setServiceType(e.target.value as typeof serviceType)}
         >
@@ -155,7 +149,7 @@ export const TrainsPage: React.FC = () => {
                       className="clickable"
                       onClick={() => navigate(`/trains/${t.scheduleId}`)}
                     >
-                      <td className="mono" style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                      <td className="mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                           <TrainFront size={14} /> {t.trainNumber}
                         </span>

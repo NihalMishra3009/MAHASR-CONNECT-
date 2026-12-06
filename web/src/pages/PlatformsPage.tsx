@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, Split } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import stationConcourse from '../assets/images/station-concourse.jpg';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { useOperations } from '../context/OperationsContext';
@@ -118,28 +117,23 @@ export const PlatformsPage: React.FC = () => {
 
   return (
     <>
-      <div className="visual-banner">
-        <img
-          src={stationConcourse}
-          alt="MAHSR High-Speed Station Platform Concourse"
-          className="visual-banner-img"
-        />
-        <div className="visual-banner-scrim" />
-        <div className="visual-banner-content">
-          <div>
-            <div className="corridor-live-pill" style={{ marginBottom: 6 }}>
-              <span>STATION PLATFORM & GATE DISPATCH</span>
-            </div>
-            <h2 style={{ fontSize: 18, fontWeight: 700 }}>
-              {stations.find((s) => s.code === stationCode)?.name ?? stationCode} Terminal Control
-            </h2>
-            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Changes sync immediately to Passenger Digital Tickets, Station Navigation & Boarding Alerts
-            </p>
+      <div className="ops-command-strip">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 420px' }}>
+          <div className="corridor-eyebrow">
+            <span className="corridor-eyebrow-bar" />
+            <span>STATION PLATFORM & GATE DISPATCH</span>
           </div>
-          <div className="hero-stat-chip">
-            <div className="hero-stat-label">Active Hub</div>
-            <div className="hero-stat-value">{stationCode}</div>
+          <h2 style={{ fontSize: 21, fontWeight: 800 }}>
+            {stations.find((s) => s.code === stationCode)?.name ?? stationCode} Terminal Control
+          </h2>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+            Changes sync immediately to Passenger Digital Tickets, Station Navigation & Boarding Alerts.
+          </p>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <div className="field-label" style={{ marginBottom: 2 }}>Active Hub</div>
+          <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: 'var(--primary)' }}>
+            {stationCode}
           </div>
         </div>
       </div>
@@ -259,16 +253,9 @@ export const PlatformsPage: React.FC = () => {
 
                 {active ? (
                   <>
-                    <div
-                      style={{
-                        padding: 10,
-                        borderRadius: 10,
-                        background: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
+                    <div className="sub-surface">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span className="mono" style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                        <span className="mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
                           #{active.trainNumber}
                         </span>
                         <StatusPill
@@ -377,6 +364,7 @@ export const PlatformsPage: React.FC = () => {
               padding: '10px 12px',
               borderRadius: 8,
               background: 'var(--status-cancelled-bg)',
+              border: '1px solid var(--status-cancelled-border)',
               color: 'var(--status-cancelled)',
               display: 'flex',
               alignItems: 'center',

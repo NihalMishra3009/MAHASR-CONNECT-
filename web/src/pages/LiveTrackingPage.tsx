@@ -34,7 +34,7 @@ export const LiveTrackingPage: React.FC = () => {
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: 12,
-          borderColor: isStale ? 'rgba(245,158,11,0.5)' : 'var(--border-subtle)',
+          borderColor: isStale ? 'var(--status-delayed-border)' : 'var(--border-subtle)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -114,8 +114,8 @@ export const LiveTrackingPage: React.FC = () => {
                               : isSel
                               ? 'var(--accent)'
                               : 'var(--status-boarding)',
-                            color: 'var(--bg-primary)',
-                            border: isSel ? '2px solid #fff' : '1px solid var(--bg-primary)',
+                            color: '#ffffff',
+                            border: isSel ? '2px solid var(--text-primary)' : '1px solid #ffffff',
                             borderRadius: 999,
                             padding: '4px 9px',
                             fontSize: 11,
@@ -126,7 +126,7 @@ export const LiveTrackingPage: React.FC = () => {
                             cursor: 'pointer',
                             transition: 'left 550ms ease-out',
                             zIndex: isSel ? 12 : 6,
-                            boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
+                            boxShadow: '0 4px 12px rgba(16,16,53,0.18)',
                           }}
                         >
                           <TrainFront size={12} />
@@ -235,8 +235,8 @@ export const LiveTrackingPage: React.FC = () => {
                               : isSel
                               ? 'var(--accent)'
                               : 'var(--status-boarding)',
-                            color: 'var(--bg-primary)',
-                            border: isSel ? '2px solid #fff' : '1px solid var(--bg-primary)',
+                            color: '#ffffff',
+                            border: isSel ? '2px solid var(--text-primary)' : '1px solid #ffffff',
                             borderRadius: 999,
                             padding: '4px 9px',
                             fontSize: 11,
@@ -247,7 +247,7 @@ export const LiveTrackingPage: React.FC = () => {
                             cursor: 'pointer',
                             transition: 'left 550ms ease-out',
                             zIndex: isSel ? 12 : 6,
-                            boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
+                            boxShadow: '0 4px 12px rgba(16,16,53,0.18)',
                           }}
                         >
                           <span className="mono">{t.trainNumber}</span>

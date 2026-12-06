@@ -623,7 +623,7 @@ export const QrScannerPage: React.FC = () => {
             style={{
               height: 300,
               borderRadius: 12,
-              background: 'var(--bg-primary)',
+              background: '#0f172a',
               border: '1px solid var(--border-strong)',
               position: 'relative',
               overflow: 'hidden',
@@ -651,9 +651,9 @@ export const QrScannerPage: React.FC = () => {
                     position: 'absolute',
                     width: 210,
                     height: 210,
-                    border: `2px solid ${cameraStatus === 'holding' ? 'var(--status-ontime)' : 'var(--accent)'}`,
+                    border: `2px solid ${cameraStatus === 'holding' ? '#50F5BB' : '#00CFE8'}`,
                     borderRadius: 16,
-                    boxShadow: '0 0 0 9999px rgba(9,14,22,0.45)',
+                    boxShadow: '0 0 0 9999px rgba(16,16,53,0.45)',
                     pointerEvents: 'none',
                   }}
                 />
@@ -667,8 +667,8 @@ export const QrScannerPage: React.FC = () => {
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     fontSize: 11.5,
-                    color: 'var(--text-primary)',
-                    background: 'rgba(9,14,22,0.78)',
+                    color: '#ffffff',
+                    background: 'rgba(16,16,53,0.82)',
                     padding: '6px 10px',
                     borderRadius: 8,
                     pointerEvents: 'none',
@@ -679,7 +679,7 @@ export const QrScannerPage: React.FC = () => {
                       ? 'QR detected — remove ticket or tap "Scan Next"'
                       : 'Align passenger phone QR inside the frame'}
                   </span>
-                  <span className="mono" style={{ color: 'var(--accent)' }}>
+                  <span className="mono" style={{ color: '#50F5BB' }}>
                     {[streamResolution, decoderEngine].filter(Boolean).join(' • ') || 'Active'}
                   </span>
                 </div>
@@ -688,16 +688,16 @@ export const QrScannerPage: React.FC = () => {
               <div style={{ textAlign: 'center', padding: 22 }}>
                 <CameraOff
                   size={34}
-                  color={cameraStatus === 'error' ? 'var(--status-cancelled)' : 'var(--text-muted)'}
+                  color={cameraStatus === 'error' ? '#fca5a5' : '#94a3b8'}
                   style={{ marginBottom: 8 }}
                 />
-                <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: '#ffffff' }}>
                   {cameraStatus === 'error' ? 'Camera Access Error' : 'Camera Preview Offline'}
                 </div>
                 <div
                   style={{
                     fontSize: 12,
-                    color: cameraError ? 'var(--status-cancelled)' : 'var(--text-secondary)',
+                    color: cameraError ? '#fca5a5' : '#cbd5e1',
                     marginTop: 6,
                     maxWidth: 380,
                   }}
@@ -825,11 +825,8 @@ export const QrScannerPage: React.FC = () => {
 
               {lastResult.ticket ? (
                 <div
+                  className="sub-surface"
                   style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-subtle)',
                     fontSize: 13,
                     display: 'flex',
                     flexDirection: 'column',
@@ -863,10 +860,8 @@ export const QrScannerPage: React.FC = () => {
                 </div>
               ) : lastResult.bookingRef || lastResult.trainNumber ? (
                 <div
+                  className="sub-surface"
                   style={{
-                    padding: 10,
-                    borderRadius: 8,
-                    background: 'var(--bg-secondary)',
                     fontSize: 12.5,
                     color: 'var(--text-secondary)',
                   }}

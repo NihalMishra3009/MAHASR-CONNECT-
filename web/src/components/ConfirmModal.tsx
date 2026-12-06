@@ -33,13 +33,32 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       ? 'btn btn-warning'
       : 'btn btn-primary';
 
+  const badgeStyle =
+    variant === 'danger'
+      ? { background: 'var(--status-cancelled-bg)', color: 'var(--status-cancelled)' }
+      : variant === 'warning'
+      ? { background: 'var(--status-delayed-bg)', color: 'var(--status-delayed)' }
+      : { background: 'var(--surface-tint)', color: 'var(--primary)' };
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
       <div className="modal-panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <AlertTriangle size={20} color="var(--status-delayed)" />
-            <h3 id="confirm-title" style={{ fontSize: 16, fontWeight: 700 }}>
+            <span
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 'var(--radius-sm)',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+                ...badgeStyle,
+              }}
+            >
+              <AlertTriangle size={18} />
+            </span>
+            <h3 id="confirm-title" style={{ fontSize: 16, fontWeight: 700, fontFamily: 'var(--font-heading)' }}>
               {title}
             </h3>
           </div>
@@ -47,13 +66,14 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={onCancel}
+            disabled={loading}
             aria-label="Close modal"
           >
             <X size={15} />
           </button>
         </div>
 
-        <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: 14 }}>
+        <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 16 }}>
           {description}
         </p>
 

@@ -13,6 +13,7 @@ export const NotFoundPage: React.FC = () => {
           height: 56,
           borderRadius: '50%',
           background: 'var(--status-delayed-bg)',
+          border: '1px solid var(--status-delayed-border)',
           color: 'var(--status-delayed)',
           display: 'grid',
           placeItems: 'center',

@@ -280,7 +280,7 @@ export const SimulatorPage: React.FC = () => {
   return (
     <>
       {/* Simulation Environment Header + Tab Switcher */}
-      <div className="card card-elevated" style={{ borderColor: 'rgba(245, 158, 11, 0.35)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="card card-elevated" style={{ borderColor: 'var(--status-delayed-border)', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Cpu size={19} color="var(--status-delayed)" />
@@ -437,8 +437,8 @@ export const SimulatorPage: React.FC = () => {
                         </td>
                         <td style={{ minWidth: 130 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <div style={{ flex: 1, height: 6, background: 'var(--bg-secondary)', borderRadius: 4, overflow: 'hidden' }}>
-                              <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)' }} />
+                            <div style={{ flex: 1, height: 6, background: 'var(--border-subtle)', borderRadius: 4, overflow: 'hidden' }}>
+                              <div style={{ width: `${pct}%`, height: '100%', background: 'var(--primary)' }} />
                             </div>
                             <span className="mono" style={{ fontSize: 11.5 }}>{pct}%</span>
                           </div>
@@ -566,12 +566,12 @@ export const SimulatorPage: React.FC = () => {
                   <span>Updated {new Date(selectedTrain.simulation.updatedAt).toLocaleTimeString()}</span>
                   <span className="mono">{selectedTrain.destinationCode} ({selectedTrain.arrivalTime})</span>
                 </div>
-                <div style={{ height: 10, borderRadius: 6, background: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)', overflow: 'hidden' }}>
+                <div style={{ height: 10, borderRadius: 6, background: 'var(--border-subtle)', overflow: 'hidden' }}>
                   <div
                     style={{
                       width: `${Math.round(selectedTrain.simulation.progressRatio * 100)}%`,
                       height: '100%',
-                      background: selectedTrain.simulation.delayMinutes > 0 ? 'var(--status-delayed)' : 'var(--accent)',
+                      background: selectedTrain.simulation.delayMinutes > 0 ? 'var(--status-delayed)' : 'var(--primary)',
                       transition: 'width 400ms ease-out',
                     }}
                   />

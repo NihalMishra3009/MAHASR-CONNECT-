@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import stationConcourse from '../assets/images/station-concourse.jpg';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { useOperations } from '../context/OperationsContext';
 import { opsApi } from '../services/apiClient';
@@ -32,7 +31,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
   if (isLoading) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div className="skeleton" style={{ height: 132 }} />
+        <div className="skeleton" style={{ height: 148 }} />
         <div className="kpi-grid">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="skeleton" style={{ height: 100 }} />
@@ -45,7 +44,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
 
   if (error || !data) {
     return (
-      <div className="card" style={{ borderColor: 'var(--status-cancelled)' }}>
+      <div className="card" style={{ borderColor: 'var(--status-cancelled-border)' }}>
         <h2 style={{ fontSize: 16, marginBottom: 8, color: 'var(--status-cancelled)' }}>
           Unable to load Live Operations Monitor
         </h2>
@@ -68,36 +67,35 @@ export const LiveOperationsMonitorPage: React.FC = () => {
 
   return (
     <>
-      {/* Operational Health Visual Header */}
-      <div className="visual-banner">
-        <img
-          src={stationConcourse}
-          alt="MAHSR High-Speed Rail Operational Dispatch Concourse"
-          className="visual-banner-img"
-        />
-        <div className="visual-banner-scrim" />
-        <div className="visual-banner-content">
-          <div>
-            <div className="corridor-live-pill" style={{ marginBottom: 6 }}>
-              <span className="corridor-live-dot" />
-              <span>REAL-TIME OPERATIONS MONITOR • LIVE TELEMETRY</span>
-            </div>
-            <h2 style={{ fontSize: 18, fontWeight: 700 }}>
-              Corridor Operational Health & Live Service Telemetry
-            </h2>
-            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Live fleet dispatch, platform utilization, passenger boarding state, and backend system stream.
-            </p>
+      {/* Operational Health Header Strip */}
+      <div className="ops-command-strip">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 420px' }}>
+          <div className="corridor-eyebrow">
+            <span className="corridor-eyebrow-bar" />
+            <span>REAL-TIME OPERATIONS MONITOR • LIVE TELEMETRY</span>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => navigate('/tracking')}
-            >
-              <Radio size={14} /> Corridor Schematic
-            </button>
-          </div>
+          <h2 style={{ fontSize: 21, fontWeight: 800 }}>
+            Corridor Operational Health & Live Service Telemetry
+          </h2>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+            Live fleet dispatch, platform utilization, passenger boarding state, and backend system stream.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => navigate('/tracking')}
+          >
+            <Radio size={14} /> Corridor Schematic
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => navigate('/platforms')}
+          >
+            <Split size={14} /> Platform Control
+          </button>
         </div>
       </div>
 
@@ -105,7 +103,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
       <div className="kpi-grid">
         <div className="kpi-card">
           <span className="kpi-label">Active Services</span>
-          <span className="kpi-value" style={{ color: 'var(--accent)' }}>
+          <span className="kpi-value" style={{ color: 'var(--primary)' }}>
             {kpis.activeTrains} / {kpis.totalScheduledTrains}
           </span>
           <span className="kpi-meta">{activeServices.length} running or in boarding window</span>
@@ -180,11 +178,16 @@ export const LiveOperationsMonitorPage: React.FC = () => {
                 <div
                   key={a.id}
                   onClick={() => navigate(`/trains/${a.scheduleId}`)}
+                  className="sub-surface"
                   style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    background: 'var(--bg-secondary)',
-                    border: `1px solid ${a.severity === 'WARNING' ? 'rgba(245,158,11,0.4)' : 'rgba(56,189,248,0.35)'}`,
+                    borderColor:
+                      a.severity === 'WARNING'
+                        ? 'var(--status-delayed-border)'
+                        : 'var(--status-boarding-border)',
+                    background:
+                      a.severity === 'WARNING'
+                        ? 'var(--status-delayed-bg)'
+                        : 'var(--status-boarding-bg)',
                     cursor: 'pointer',
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -198,11 +201,11 @@ export const LiveOperationsMonitorPage: React.FC = () => {
                       color={a.severity === 'WARNING' ? 'var(--status-delayed)' : 'var(--status-boarding)'}
                     />
                     <div>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>{a.title}</div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700 }}>{a.title}</div>
                       <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{a.detail}</div>
                     </div>
                   </div>
-                  <ArrowRight size={15} color="var(--text-muted)" />
+                  <ArrowRight size={15} color="var(--text-secondary)" />
                 </div>
               ))}
             </div>
@@ -219,25 +222,25 @@ export const LiveOperationsMonitorPage: React.FC = () => {
             )}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 8, background: 'var(--bg-secondary)' }}>
+            <div className="sub-surface" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Operations API & PostgreSQL</span>
               <StatusPill label="CONNECTED" tone="ontime" />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 8, background: 'var(--bg-secondary)' }}>
+            <div className="sub-surface" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Socket.IO Realtime Channel</span>
               <StatusPill
                 label={isWsConnected && !isStale ? 'STREAMING' : 'FALLBACK POLLING'}
                 tone={isWsConnected && !isStale ? 'ontime' : 'delayed'}
               />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 8, background: 'var(--bg-secondary)' }}>
+            <div className="sub-surface" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Last Telemetry Sync</span>
-              <span className="mono" style={{ fontSize: 12 }}>
+              <span className="mono" style={{ fontSize: 12, fontWeight: 600 }}>
                 {lastUpdateAt ? new Date(lastUpdateAt).toLocaleTimeString() : new Date(serverTimestamp).toLocaleTimeString()}
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: 12, marginTop: 2 }}>
-              <ShieldCheck size={15} color="var(--accent)" />
+              <ShieldCheck size={15} color="var(--primary)" />
               <span>Telemetry reflects simulated train clock speeds and shared passenger booking state.</span>
             </div>
           </div>
@@ -285,7 +288,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
                   >
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <TrainFront size={16} color="var(--accent)" />
+                        <TrainFront size={16} color="var(--primary)" />
                         <div>
                           <div className="mono" style={{ fontWeight: 700 }}>{t.trainNumber}</div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{t.trainName}</div>
@@ -304,8 +307,8 @@ export const LiveOperationsMonitorPage: React.FC = () => {
                     <td className="mono">{t.simulation.currentSpeedKmh} km/h</td>
                     <td style={{ minWidth: 130 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div style={{ flex: 1, height: 6, background: 'var(--bg-secondary)', borderRadius: 4, overflow: 'hidden' }}>
-                          <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent)' }} />
+                        <div style={{ flex: 1, height: 6, background: 'var(--border-subtle)', borderRadius: 4, overflow: 'hidden' }}>
+                          <div style={{ width: `${pct}%`, height: '100%', background: 'var(--primary)' }} />
                         </div>
                         <span className="mono" style={{ fontSize: 11.5 }}>{pct}%</span>
                       </div>
@@ -356,20 +359,17 @@ export const LiveOperationsMonitorPage: React.FC = () => {
                 <div
                   key={ev.id}
                   onClick={() => navigate(`/trains/${ev.scheduleId}`)}
+                  className="sub-surface"
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    padding: '9px 11px',
-                    borderRadius: 9,
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-subtle)',
                     cursor: 'pointer',
                     gap: 10,
                   }}
                 >
                   <div>
-                    <div className="mono" style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)' }}>
+                    <div className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--primary)' }}>
                       {ev.eventType} • #{ev.trainNumber}
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -388,7 +388,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
         <div className="card">
           <div className="card-header">
             <span className="card-title">Live WebSocket Event Stream</span>
-            <Activity size={16} color="var(--accent)" />
+            <Activity size={16} color="var(--primary)" />
           </div>
           {recentLiveEvents.length === 0 ? (
             <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
@@ -399,17 +399,14 @@ export const LiveOperationsMonitorPage: React.FC = () => {
               {recentLiveEvents.slice(0, 6).map((ev, idx) => (
                 <div
                   key={`${ev.eventType}-${ev.timestamp}-${idx}`}
+                  className="sub-surface"
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
-                    padding: '9px 11px',
-                    borderRadius: 9,
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-subtle)',
                     fontSize: 12,
                   }}
                 >
-                  <span className="mono" style={{ color: 'var(--accent)', fontWeight: 700 }}>
+                  <span className="mono" style={{ color: 'var(--primary)', fontWeight: 700 }}>
                     {ev.eventType}
                   </span>
                   <span className="mono" style={{ color: 'var(--text-muted)' }}>

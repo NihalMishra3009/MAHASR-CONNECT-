@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrandLogo } from './components/BrandLogo';
 import { ShellLayout } from './components/ShellLayout';
 import { OperationsProvider, useOperations } from './context/OperationsContext';
 import { AnnouncementsPage } from './pages/AnnouncementsPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { EventsAuditPage } from './pages/EventsAuditPage';
+import { LandingPage } from './pages/LandingPage';
 import { LiveOperationsMonitorPage } from './pages/LiveOperationsMonitorPage';
 import { LiveTrackingPage } from './pages/LiveTrackingPage';
 import { LoginPage } from './pages/LoginPage';
@@ -34,12 +36,13 @@ const AppRoutes: React.FC = () => {
 
   if (isHydrating) {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg-primary)' }}>
-        <div style={{ textAlign: 'center' }}>
-          <div className="ops-brand-badge" style={{ margin: '0 auto 12px', width: 46, height: 46 }}>
-            PR
+      <div className="ops-hydrate-shell">
+        <div className="ops-hydrate-card">
+          <BrandLogo size={54} showWordmark={false} />
+          <div className="pravaha-wordmark" style={{ fontSize: 18 }}>
+            PRAVAHA
           </div>
-          <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+          <div style={{ color: 'var(--text-secondary)', fontSize: 13.5 }}>
             Connecting to PRAVAHA Operations Control…
           </div>
         </div>
@@ -47,12 +50,23 @@ const AppRoutes: React.FC = () => {
     );
   }
 
-  if (!token || !user || accessDenied) {
+  if (accessDenied && user) {
     return <LoginPage />;
+  }
+
+  if (!token || !user) {
+    return (
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="*" element={<LoginPage />} />
+      </Routes>
+    );
   }
 
   return (
     <Routes>
+      <Route path="/login" element={<Navigate to="/" replace />} />
       <Route element={<ShellLayout />}>
         <Route path="/" element={<OverviewPage />} />
         <Route path="/trains" element={<TrainsPage />} />

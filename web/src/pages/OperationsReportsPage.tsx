@@ -219,7 +219,7 @@ export const OperationsReportsPage: React.FC = () => {
 
         <div className="kpi-card">
           <span className="kpi-label">Avg Corridor Completion</span>
-          <span className="kpi-value" style={{ color: 'var(--accent)' }}>
+          <span className="kpi-value" style={{ color: 'var(--primary)' }}>
             {stats.avgProgress}%
           </span>
           <span className="kpi-meta">{kpis.completedJourneys} completed terminus runs</span>
@@ -260,19 +260,20 @@ export const OperationsReportsPage: React.FC = () => {
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
               <BarChart data={stats.trainChart}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e3549" />
-                <XAxis dataKey="name" stroke="#9aaab8" fontSize={11} />
-                <YAxis stroke="#9aaab8" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                <XAxis dataKey="name" stroke="var(--chart-axis)" fontSize={11} />
+                <YAxis stroke="var(--chart-axis)" fontSize={11} />
                 <Tooltip
                   contentStyle={{
-                    background: '#203448',
-                    border: '1px solid #2c4b66',
+                    background: '#ffffff',
+                    border: '1px solid #e5e7ef',
                     borderRadius: 8,
-                    color: '#f0f4f8',
+                    color: '#101035',
+                    boxShadow: '0 8px 20px rgba(16, 16, 53, 0.08)',
                   }}
                 />
-                <Bar dataKey="progressPct" name="Progress %" fill="#69d6b0" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="delayMin" name="Delay (min)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="progressPct" name="Progress %" fill="#3045EE" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="delayMin" name="Delay (min)" fill="#D97706" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -293,18 +294,19 @@ export const OperationsReportsPage: React.FC = () => {
             <div style={{ width: '100%', height: 240 }}>
               <ResponsiveContainer>
                 <BarChart data={stats.stateChart}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e3549" />
-                  <XAxis dataKey="state" stroke="#9aaab8" fontSize={10} />
-                  <YAxis stroke="#9aaab8" fontSize={11} allowDecimals={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                  <XAxis dataKey="state" stroke="var(--chart-axis)" fontSize={10} />
+                  <YAxis stroke="var(--chart-axis)" fontSize={11} allowDecimals={false} />
                   <Tooltip
                     contentStyle={{
-                      background: '#203448',
-                      border: '1px solid #2c4b66',
+                      background: '#ffffff',
+                      border: '1px solid #e5e7ef',
                       borderRadius: 8,
-                      color: '#f0f4f8',
+                      color: '#101035',
+                      boxShadow: '0 8px 20px rgba(16, 16, 53, 0.08)',
                     }}
                   />
-                  <Bar dataKey="count" name="Bookings" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name="Bookings" fill="#30229E" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -372,17 +374,14 @@ export const OperationsReportsPage: React.FC = () => {
               {Object.entries(stats.eventCounts).map(([type, count]) => (
                 <div
                   key={type}
+                  className="sub-surface"
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    padding: '10px 12px',
-                    borderRadius: 10,
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-subtle)',
                   }}
                 >
-                  <span className="mono" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent)' }}>
+                  <span className="mono" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--primary)' }}>
                     {type}
                   </span>
                   <span className="mono" style={{ fontSize: 14, fontWeight: 800 }}>
