@@ -3,12 +3,13 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StatusBadge } from '../components/StatusBadge';
-import { JOURNEY_STATE_META } from '../constants/journeyStates';
+import { getLocalizedJourneyStateMeta } from '../constants/journeyStates';
 import { formatCurrencyInr } from '../constants/stations';
 import { useApp } from '../context/AppContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
@@ -23,6 +24,7 @@ type TicketsNav = CompositeNavigationProp<
 type TicketTab = 'UPCOMING' | 'COMPLETED' | 'CANCELLED';
 
 export const MyTicketsScreen: React.FC = () => {
+  const { t } = useTranslation();
   const navigation = useNavigation<TicketsNav>();
   const { bookings, refreshBookings, setSelectedBookingId } = useApp();
   const [tab, setTab] = useState<TicketTab>('UPCOMING');
@@ -38,12 +40,12 @@ export const MyTicketsScreen: React.FC = () => {
 
   const handleCancel = (bookingId: string, refCode: string) => {
     Alert.alert(
-      'Cancel Ticket',
-      `Are you sure you want to cancel booking ${refCode}?`,
+      t('myTickets.cancelDialogTitle'),
+      t('myTickets.cancelDialogBody', { ref: refCode }),
       [
-        { text: 'Keep Ticket', style: 'cancel' },
+        { text: t('myTickets.keepTicket'), style: 'cancel' },
         {
-          text: 'Cancel Booking',
+          text: t('myTickets.confirmCancel'),
           style: 'destructive',
           onPress: async () => {
             setBusyId(bookingId);
@@ -51,7 +53,7 @@ export const MyTicketsScreen: React.FC = () => {
               await apiClient.cancelBooking(bookingId);
               await refreshBookings();
             } catch (e) {
-              Alert.alert('Unable to cancel', (e as Error).message);
+              Alert.alert(t('myTickets.cancelFailed'), (e as Error).message);
             } finally {
               setBusyId(null);
             }
@@ -63,8 +65,8 @@ export const MyTicketsScreen: React.FC = () => {
 
   return (
     <ScreenContainer
-      title="My Tickets"
-      subtitle="MAHSR Digital Passes & History"
+      title={t('myTickets.title')}
+      subtitle={t('myTickets.subtitle')}
       rightAction={
         <Pressable onPress={() => void refreshBookings()} hitSlop={8}>
           <Ionicons name="refresh" size={20} color={COLORS.accent} />
@@ -72,16 +74,16 @@ export const MyTicketsScreen: React.FC = () => {
       }
     >
       <View style={styles.tabRow}>
-        {(['UPCOMING', 'COMPLETED', 'CANCELLED'] as TicketTab[]).map((t) => {
-          const active = tab === t;
+        {(['UPCOMING', 'COMPLETED', 'CANCELLED'] as TicketTab[]).map((tKey) => {
+          const active = tab === tKey;
           return (
             <Pressable
-              key={t}
-              onPress={() => setTab(t)}
+              key={tKey}
+              onPress={() => setTab(tKey)}
               style={[styles.tabPill, active && styles.tabPillActive]}
             >
               <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                {t.charAt(0) + t.slice(1).toLowerCase()}
+                {t(`myTickets.tabs.${tKey}`)}
               </Text>
             </Pressable>
           );
@@ -91,13 +93,13 @@ export const MyTicketsScreen: React.FC = () => {
       {filtered.length === 0 ? (
         <AppCard style={styles.emptyCard}>
           <Ionicons name="ticket-outline" size={36} color={COLORS.textMuted} />
-          <Text style={styles.emptyTitle}>No {tab.toLowerCase()} tickets</Text>
-          <Text style={styles.emptySub}>
-            Book a bullet train along the Mumbai–Ahmedabad corridor to access your QR pass here.
+          <Text style={styles.emptyTitle}>
+            {t('myTickets.emptyTitle', { tab: t(`myTickets.tabs.${tab}`) })}
           </Text>
+          <Text style={styles.emptySub}>{t('myTickets.emptySub')}</Text>
           {tab === 'UPCOMING' ? (
             <AppButton
-              title="Plan a Journey"
+              title={t('myTickets.planJourneyBtn')}
               compact
               onPress={() => navigation.navigate('HomeTab')}
             />
@@ -106,7 +108,7 @@ export const MyTicketsScreen: React.FC = () => {
       ) : (
         <View style={styles.list}>
           {filtered.map((b) => {
-            const meta = JOURNEY_STATE_META[b.journeyState];
+            const meta = getLocalizedJourneyStateMeta(b.journeyState, t);
             const canCancel =
               b.journeyState === 'BOOKED' ||
               b.journeyState === 'AT_STATION' ||
@@ -123,7 +125,9 @@ export const MyTicketsScreen: React.FC = () => {
               >
                 <View style={styles.cardTop}>
                   <View>
-                    <Text style={styles.refText}>REF {b.bookingRef}</Text>
+                    <Text style={styles.refText}>
+                      {t('common.refShort')} {b.bookingRef}
+                    </Text>
                     <Text style={styles.routeText}>
                       {b.origin.code} → {b.destination.code}
                     </Text>
@@ -136,17 +140,18 @@ export const MyTicketsScreen: React.FC = () => {
                 </View>
 
                 <Text style={styles.trainLine}>
-                  Train {b.trainNumber} • {b.trainName} • {b.travelDate}
+                  {t('home.trainPrefix', { number: b.trainNumber })} • {b.trainName} • {b.travelDate}
                 </Text>
                 <Text style={styles.detailLine}>
-                  Dep {b.origin.departureTime} • PF {b.assignedPlatform} •{' '}
+                  {t('common.dep')} {b.origin.departureTime} • {t('common.platformShort')}{' '}
+                  {b.assignedPlatform} •{' '}
                   {b.passengers.map((p) => `${p.coachCode}-${p.seatNumber}`).join(', ')} •{' '}
                   {formatCurrencyInr(b.totalFareInr)}
                 </Text>
 
                 <View style={styles.actionsRow}>
                   <AppButton
-                    title="QR Pass"
+                    title={t('myTickets.qrPassBtn')}
                     compact
                     style={styles.flex}
                     onPress={() => {
@@ -158,8 +163,8 @@ export const MyTicketsScreen: React.FC = () => {
                     <AppButton
                       title={
                         b.journeyState === 'ONBOARD' || b.journeyState === 'ARRIVING'
-                          ? 'Live Mode'
-                          : 'Boarding'
+                          ? t('myTickets.liveModeBtn')
+                          : t('myTickets.boardingBtn')
                       }
                       variant="secondary"
                       compact
@@ -176,7 +181,7 @@ export const MyTicketsScreen: React.FC = () => {
                   ) : null}
                   {canCancel ? (
                     <AppButton
-                      title="Cancel"
+                      title={t('myTickets.cancelBtn')}
                       variant="danger"
                       compact
                       loading={busyId === b.id}

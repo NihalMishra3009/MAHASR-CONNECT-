@@ -2,13 +2,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StatusBadge } from '../components/StatusBadge';
-import { formatCurrencyInr, formatDurationMinutes } from '../constants/stations';
+import {
+  formatCurrencyInr,
+  formatDurationMinutes,
+  getStationLocalizedName,
+} from '../constants/stations';
 import { useApp } from '../context/AppContext';
 import { RootStackParamList } from '../navigation/types';
 import { apiClient } from '../services/apiClient';
@@ -19,6 +24,7 @@ type ConfirmRoute = RouteProp<RootStackParamList, 'BookingConfirmation'>;
 type ConfirmNav = NativeStackNavigationProp<RootStackParamList, 'BookingConfirmation'>;
 
 export const BookingConfirmationScreen: React.FC = () => {
+  const { t } = useTranslation();
   const route = useRoute<ConfirmRoute>();
   const navigation = useNavigation<ConfirmNav>();
   const { bookingId } = route.params;
@@ -37,7 +43,7 @@ export const BookingConfirmationScreen: React.FC = () => {
 
   if (loading || !booking) {
     return (
-      <ScreenContainer title="Booking Confirmation">
+      <ScreenContainer title={t('bookingConfirm.loadingTitle')}>
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={COLORS.accent} />
         </View>
@@ -45,61 +51,76 @@ export const BookingConfirmationScreen: React.FC = () => {
     );
   }
 
+  const originDisplay = getStationLocalizedName(t, booking.origin.code, booking.origin.name);
+  const destDisplay = getStationLocalizedName(
+    t,
+    booking.destination.code,
+    booking.destination.name
+  );
+
   return (
     <ScreenContainer
-      title="Booking Confirmed"
-      subtitle={`Ref ${booking.bookingRef}`}
+      title={t('bookingConfirm.title')}
+      subtitle={t('bookingConfirm.refLabel', { ref: booking.bookingRef })}
       onBack={() => navigation.navigate('MainTabs', { screen: 'HomeTab' })}
     >
       <Animated.View entering={ZoomIn.duration(360)} style={styles.heroCenter}>
         <View style={styles.checkRing}>
           <Ionicons name="checkmark" size={34} color={COLORS.bg} />
         </View>
-        <Text style={styles.heroTitle}>Reservation Confirmed</Text>
+        <Text style={styles.heroTitle}>{t('bookingConfirm.heroTitle')}</Text>
         <Text style={styles.heroSub}>
-          Booking Reference <Text style={styles.refCode}>{booking.bookingRef}</Text>
+          {t('bookingConfirm.heroSub')} <Text style={styles.refCode}>{booking.bookingRef}</Text>
         </Text>
-        <StatusBadge label="CONFIRMED • QR ISSUED" />
+        <StatusBadge label={t('bookingConfirm.badge')} />
       </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(100).duration(320)} style={styles.gap}>
         <AppCard elevated highlighted>
           <Text style={styles.trainTitle}>
-            Train {booking.trainNumber} • {booking.trainName}
+            {t('home.trainPrefix', { number: booking.trainNumber })} • {booking.trainName}
           </Text>
           <Text style={styles.dateText}>
-            {booking.travelDate} • {booking.coachClass} Class
+            {booking.travelDate} • {t(`trainDetails.classes.${booking.coachClass}.title`)}
           </Text>
 
           <View style={styles.routeRow}>
             <View>
               <Text style={styles.time}>{booking.origin.departureTime}</Text>
-              <Text style={styles.code}>{booking.origin.name}</Text>
+              <Text style={styles.code}>{originDisplay}</Text>
             </View>
             <View style={styles.midCol}>
-              <Text style={styles.dur}>{formatDurationMinutes(booking.durationMinutes)}</Text>
+              <Text style={styles.dur}>{formatDurationMinutes(booking.durationMinutes, t)}</Text>
               <Ionicons name="arrow-forward" size={18} color={COLORS.accent} />
             </View>
             <View style={styles.right}>
               <Text style={styles.time}>{booking.destination.arrivalTime}</Text>
-              <Text style={styles.code}>{booking.destination.name}</Text>
+              <Text style={styles.code}>{destDisplay}</Text>
             </View>
           </View>
 
           <View style={styles.platRow}>
-            <Text style={styles.platInfo}>Platform {booking.assignedPlatform}</Text>
-            <Text style={styles.platInfo}>Gate {booking.boardingGate}</Text>
+            <Text style={styles.platInfo}>
+              {t('common.platform')} {booking.assignedPlatform}
+            </Text>
+            <Text style={styles.platInfo}>
+              {t('common.gate')} {booking.boardingGate}
+            </Text>
           </View>
         </AppCard>
 
         <AppCard>
-          <Text style={styles.cardHeading}>Passengers & Seats</Text>
+          <Text style={styles.cardHeading}>{t('bookingConfirm.passengersSeats')}</Text>
           {booking.passengers.map((p) => (
             <View key={p.id} style={styles.paxRow}>
               <View>
                 <Text style={styles.paxName}>{p.fullName}</Text>
                 <Text style={styles.paxSub}>
-                  {p.age} yrs • {p.gender} • ID ****{p.idLast4}
+                  {t('bookingConfirm.paxMeta', {
+                    age: p.age,
+                    gender: t(`seatSelection.gender.${p.gender}`),
+                    idLast4: p.idLast4,
+                  })}
                 </Text>
               </View>
               <View style={styles.seatBadge}>
@@ -112,41 +133,41 @@ export const BookingConfirmationScreen: React.FC = () => {
         </AppCard>
 
         <AppCard>
-          <Text style={styles.cardHeading}>Fare Breakdown</Text>
+          <Text style={styles.cardHeading}>{t('bookingConfirm.fareBreakdown')}</Text>
           <View style={styles.fareRow}>
-            <Text style={styles.fareLabel}>Base Fare</Text>
+            <Text style={styles.fareLabel}>{t('bookingConfirm.baseFare')}</Text>
             <Text style={styles.fareValue}>
               {formatCurrencyInr(booking.fareBreakdown.baseFareTotal)}
             </Text>
           </View>
           <View style={styles.fareRow}>
-            <Text style={styles.fareLabel}>Digital Pass & Platform Fee</Text>
+            <Text style={styles.fareLabel}>{t('bookingConfirm.platformFee')}</Text>
             <Text style={styles.fareValue}>
               {formatCurrencyInr(booking.fareBreakdown.convenienceFee)}
             </Text>
           </View>
           <View style={styles.fareRow}>
-            <Text style={styles.fareLabel}>GST (5%)</Text>
+            <Text style={styles.fareLabel}>{t('bookingConfirm.gst')}</Text>
             <Text style={styles.fareValue}>
               {formatCurrencyInr(booking.fareBreakdown.gstInr)}
             </Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.fareRow}>
-            <Text style={styles.totalLabel}>Total Paid (Illustrative)</Text>
+            <Text style={styles.totalLabel}>{t('bookingConfirm.totalPaid')}</Text>
             <Text style={styles.totalVal}>{formatCurrencyInr(booking.totalFareInr)}</Text>
           </View>
         </AppCard>
 
         <AppButton
-          title="View Scannable QR Ticket"
+          title={t('bookingConfirm.viewQrBtn')}
           onPress={() => navigation.navigate('QrTicket', { bookingId: booking.id })}
           icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
         />
 
         <View style={styles.btnSplit}>
           <AppButton
-            title="Station Nav"
+            title={t('bookingConfirm.stationNavBtn')}
             variant="secondary"
             style={styles.flex}
             onPress={() =>
@@ -156,7 +177,7 @@ export const BookingConfirmationScreen: React.FC = () => {
             }
           />
           <AppButton
-            title="My Tickets"
+            title={t('bookingConfirm.myTicketsBtn')}
             variant="ghost"
             style={styles.flex}
             onPress={() =>

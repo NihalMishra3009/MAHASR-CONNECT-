@@ -15,9 +15,18 @@ import {
 
 export class ApiError extends Error {
   public readonly status: number;
-  constructor(message: string, status: number) {
+  public readonly code?: string;
+  public readonly retryAfterSeconds?: number;
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    retryAfterSeconds?: number
+  ) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -57,7 +66,9 @@ class MahsrApiClient {
     if (!res.ok) {
       throw new ApiError(
         (json.error as string) || `Request failed (${res.status})`,
-        res.status
+        res.status,
+        typeof json.code === 'string' ? json.code : undefined,
+        typeof json.retryAfterSeconds === 'number' ? json.retryAfterSeconds : undefined
       );
     }
 
@@ -90,6 +101,49 @@ class MahsrApiClient {
       method: 'POST',
       body: JSON.stringify({ fullName, preferredLanguage }),
     });
+  }
+
+  getOtpStatus() {
+    return this.request<{ smsConfigured: boolean; provider: string }>(
+      '/api/auth/otp/status'
+    );
+  }
+
+  requestPhoneOtp(phone: string) {
+    return this.request<{
+      sent: boolean;
+      expiresInSeconds: number;
+      resendCooldownSeconds: number;
+    }>('/api/auth/otp/request', {
+      method: 'POST',
+      body: JSON.stringify({ phone }),
+    });
+  }
+
+  verifyPhoneOtp(payload: {
+    phone: string;
+    otp: string;
+    fullName?: string;
+    preferredLanguage?: LanguageCode;
+  }) {
+    return this.request<{ token: string; user: UserProfile }>('/api/auth/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  authenticateWithFirebasePhone(payload: {
+    idToken: string;
+    fullName?: string;
+    preferredLanguage?: LanguageCode;
+  }) {
+    return this.request<{ token: string; user: UserProfile; authProvider: 'firebase' }>(
+      '/api/auth/firebase-phone',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
   }
 
   getMe() {

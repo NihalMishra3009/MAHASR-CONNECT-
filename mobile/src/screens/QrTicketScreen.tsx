@@ -2,13 +2,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { QrCodeMatrix } from '../components/QrCodeMatrix';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StatusBadge } from '../components/StatusBadge';
-import { JOURNEY_STATE_META } from '../constants/journeyStates';
+import { getLocalizedJourneyStateMeta } from '../constants/journeyStates';
+import { getStationLocalizedName } from '../constants/stations';
 import { useApp } from '../context/AppContext';
 import { RootStackParamList } from '../navigation/types';
 import { apiClient } from '../services/apiClient';
@@ -19,6 +21,7 @@ type QrRoute = RouteProp<RootStackParamList, 'QrTicket'>;
 type QrNav = NativeStackNavigationProp<RootStackParamList, 'QrTicket'>;
 
 export const QrTicketScreen: React.FC = () => {
+  const { t } = useTranslation();
   const route = useRoute<QrRoute>();
   const navigation = useNavigation<QrNav>();
   const { bookingId } = route.params;
@@ -50,11 +53,15 @@ export const QrTicketScreen: React.FC = () => {
     setValidating(true);
     try {
       const res = await apiClient.validateQrTicket(booking.ticket.qrPayload);
+      const localState = getLocalizedJourneyStateMeta(booking.journeyState, t).label;
       setValidationResult({
         valid: res.valid,
         message: res.valid
-          ? `Cryptographically Verified • Ticket ${booking.ticket.ticketCode} (${booking.journeyState})`
-          : res.reason || 'Validation failed',
+          ? t('qrTicket.verifiedMsg', {
+              code: booking.ticket.ticketCode,
+              state: localState,
+            })
+          : res.reason || t('qrTicket.validationFailed'),
       });
     } catch (e) {
       setValidationResult({
@@ -68,7 +75,7 @@ export const QrTicketScreen: React.FC = () => {
 
   if (loading || !booking) {
     return (
-      <ScreenContainer title="Digital QR Ticket" onBack={() => navigation.goBack()}>
+      <ScreenContainer title={t('qrTicket.title')} onBack={() => navigation.goBack()}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={COLORS.accent} />
         </View>
@@ -76,24 +83,33 @@ export const QrTicketScreen: React.FC = () => {
     );
   }
 
-  const stateMeta = JOURNEY_STATE_META[booking.journeyState];
+  const stateMeta = getLocalizedJourneyStateMeta(booking.journeyState, t);
+  const ticketStatusKey = booking.ticket?.status ?? 'VALID';
+  const originDisplay = getStationLocalizedName(t, booking.origin.code, booking.origin.name);
+  const destDisplay = getStationLocalizedName(
+    t,
+    booking.destination.code,
+    booking.destination.name
+  );
 
   return (
     <ScreenContainer
-      title="Digital QR Ticket"
-      subtitle={`Ref ${booking.bookingRef}`}
+      title={t('qrTicket.title')}
+      subtitle={t('bookingConfirm.refLabel', { ref: booking.bookingRef })}
       onBack={() => navigation.goBack()}
     >
       <AppCard elevated highlighted style={styles.ticketCard}>
         <View style={styles.topRow}>
-          <View>
-            <Text style={styles.brandTag}>MAHSR CONNECT PASS</Text>
+          <View style={{ flex: 1, paddingRight: SPACING.sm }}>
+            <Text style={styles.brandTag}>{t('qrTicket.brandTag')}</Text>
             <Text style={styles.trainHeader}>
               #{booking.trainNumber} • {booking.trainName}
             </Text>
           </View>
           <StatusBadge
-            label={booking.ticket?.status ?? 'VALID'}
+            label={t(`qrTicket.ticketStatus.${ticketStatusKey}`, {
+              defaultValue: ticketStatusKey,
+            })}
             color={booking.ticket?.status === 'CANCELLED' ? COLORS.error : COLORS.accent}
             backgroundColor={
               booking.ticket?.status === 'CANCELLED' ? COLORS.errorMuted : COLORS.accentMuted
@@ -105,7 +121,7 @@ export const QrTicketScreen: React.FC = () => {
           <QrCodeMatrix value={booking.ticket?.qrPayload || booking.bookingRef} size={208} />
           <Text style={styles.ticketCode}>{booking.ticket?.ticketCode}</Text>
           <Text style={styles.payloadHint} numberOfLines={1}>
-            HMAC-SHA256 Signed Payload • {booking.bookingRef}
+            {t('qrTicket.signedHint', { ref: booking.bookingRef })}
           </Text>
         </View>
 
@@ -114,32 +130,38 @@ export const QrTicketScreen: React.FC = () => {
         <View style={styles.routeBlock}>
           <View>
             <Text style={styles.stationCode}>{booking.origin.code}</Text>
-            <Text style={styles.stationName}>{booking.origin.name}</Text>
-            <Text style={styles.timeText}>Dep {booking.origin.departureTime}</Text>
+            <Text style={styles.stationName}>{originDisplay}</Text>
+            <Text style={styles.timeText}>
+              {t('common.dep')} {booking.origin.departureTime}
+            </Text>
           </View>
           <Ionicons name="flash" size={20} color={COLORS.accent} />
           <View style={styles.right}>
             <Text style={styles.stationCode}>{booking.destination.code}</Text>
-            <Text style={styles.stationName}>{booking.destination.name}</Text>
-            <Text style={styles.timeText}>Arr {booking.destination.arrivalTime}</Text>
+            <Text style={styles.stationName}>{destDisplay}</Text>
+            <Text style={styles.timeText}>
+              {t('common.arr')} {booking.destination.arrivalTime}
+            </Text>
           </View>
         </View>
 
         <View style={styles.metaGrid}>
           <View style={styles.metaCell}>
-            <Text style={styles.metaLabel}>DATE</Text>
+            <Text style={styles.metaLabel}>{t('qrTicket.dateLabel')}</Text>
             <Text style={styles.metaVal}>{booking.travelDate}</Text>
           </View>
           <View style={styles.metaCell}>
-            <Text style={styles.metaLabel}>PLATFORM</Text>
-            <Text style={styles.metaValAccent}>PF {booking.assignedPlatform}</Text>
+            <Text style={styles.metaLabel}>{t('qrTicket.platformLabel')}</Text>
+            <Text style={styles.metaValAccent}>
+              {t('common.platformShort')} {booking.assignedPlatform}
+            </Text>
           </View>
           <View style={styles.metaCell}>
-            <Text style={styles.metaLabel}>GATE</Text>
+            <Text style={styles.metaLabel}>{t('qrTicket.gateLabel')}</Text>
             <Text style={styles.metaVal}>{booking.boardingGate}</Text>
           </View>
           <View style={styles.metaCell}>
-            <Text style={styles.metaLabel}>STATUS</Text>
+            <Text style={styles.metaLabel}>{t('qrTicket.statusLabel')}</Text>
             <Text style={[styles.metaVal, { color: stateMeta.color }]}>{stateMeta.label}</Text>
           </View>
         </View>
@@ -149,7 +171,7 @@ export const QrTicketScreen: React.FC = () => {
             <View key={p.id} style={styles.paxRow}>
               <Text style={styles.paxName}>{p.fullName}</Text>
               <Text style={styles.paxSeat}>
-                Coach {p.coachCode} • Seat {p.seatNumber}
+                {t('qrTicket.coachSeat', { coach: p.coachCode, seat: p.seatNumber })}
               </Text>
             </View>
           ))}
@@ -181,7 +203,7 @@ export const QrTicketScreen: React.FC = () => {
       ) : null}
 
       <AppButton
-        title="Verify Ticket Signature with Backend"
+        title={t('qrTicket.verifyBtn')}
         variant="secondary"
         onPress={() => void handleVerifyQr()}
         loading={validating}
@@ -192,13 +214,13 @@ export const QrTicketScreen: React.FC = () => {
       booking.journeyState === 'ARRIVING' ||
       booking.journeyState === 'COMPLETED' ? (
         <AppButton
-          title="Open Live Journey Mode"
+          title={t('qrTicket.openLiveBtn')}
           onPress={() => navigation.navigate('MainTabs', { screen: 'JourneyTab' })}
           icon={<Ionicons name="navigate-outline" size={18} color={COLORS.bg} />}
         />
       ) : (
         <AppButton
-          title="Go to Platform & Boarding"
+          title={t('qrTicket.goBoardingBtn')}
           onPress={() => navigation.navigate('PlatformBoarding', { bookingId: booking.id })}
           icon={<Ionicons name="enter-outline" size={18} color={COLORS.bg} />}
         />

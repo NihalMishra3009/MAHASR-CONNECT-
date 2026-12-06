@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
 import { AppButton } from '../components/AppButton';
@@ -9,7 +10,12 @@ import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StationPickerModal } from '../components/StationPickerModal';
 import { StatusBadge } from '../components/StatusBadge';
+import { getStationLocalizedName } from '../constants/stations';
 import { useApp } from '../context/AppContext';
+import {
+  getLocalizedFacilityZone,
+  getLocalizedStationContent,
+} from '../i18n/stationContent';
 import { MainTabParamList } from '../navigation/types';
 import { apiClient } from '../services/apiClient';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
@@ -17,60 +23,22 @@ import { Station } from '../types/models';
 
 type NavStepKey = 'ENTRY' | 'SECURITY' | 'CONCOURSE' | 'PLATFORM' | 'COACH' | 'SEAT';
 
-const NAV_STEPS: Array<{
+const NAV_STEP_COORDS: Array<{
   key: NavStepKey;
-  title: string;
-  instruction: string;
-  accessibleTip: string;
   coord: { x: number; y: number };
 }> = [
-  {
-    key: 'ENTRY',
-    title: 'Station Entry',
-    instruction: 'Enter via Main Plaza Gate 1. Follow mint LED floor strips.',
-    accessibleTip: 'Step-free ramp and tactile strip directly to Lift Lobby A.',
-    coord: { x: 40, y: 150 },
-  },
-  {
-    key: 'SECURITY',
-    title: 'Security Check',
-    instruction: 'Complete luggage X-ray and smart ticket gate scan.',
-    accessibleTip: 'Priority wide-aisle accessible gate on far left lane.',
-    coord: { x: 105, y: 150 },
-  },
-  {
-    key: 'CONCOURSE',
-    title: 'Main Concourse',
-    instruction: 'Proceed across central atrium toward Platform Escalators / Lifts.',
-    accessibleTip: 'Take High-Speed Lift E1/E2 directly to Platform Deck.',
-    coord: { x: 175, y: 110 },
-  },
-  {
-    key: 'PLATFORM',
-    title: 'Assigned Platform',
-    instruction: 'Check overhead display for your assigned platform & gate.',
-    accessibleTip: 'Platform level tactile tiles align with Platform Screen Doors.',
-    coord: { x: 245, y: 65 },
-  },
-  {
-    key: 'COACH',
-    title: 'Coach Zone',
-    instruction: 'Align with digital coach marker on Platform Screen Door.',
-    accessibleTip: 'Level boarding bridge available at Coach Zone doors.',
-    coord: { x: 290, y: 65 },
-  },
-  {
-    key: 'SEAT',
-    title: 'Your Seat',
-    instruction: 'Board coach and locate your reserved row and seat number.',
-    accessibleTip: 'Dedicated wheelchair stowage & aisle transfer space near Row 1.',
-    coord: { x: 325, y: 65 },
-  },
+  { key: 'ENTRY', coord: { x: 40, y: 150 } },
+  { key: 'SECURITY', coord: { x: 105, y: 150 } },
+  { key: 'CONCOURSE', coord: { x: 175, y: 110 } },
+  { key: 'PLATFORM', coord: { x: 245, y: 65 } },
+  { key: 'COACH', coord: { x: 290, y: 65 } },
+  { key: 'SEAT', coord: { x: 325, y: 65 } },
 ];
 
 export const StationNavigationScreen: React.FC = () => {
+  const { t } = useTranslation();
   const route = useRoute<RouteProp<MainTabParamList, 'StationTab'>>();
-  const { stations, activeBooking, user, updatePreferences, refreshBookings } = useApp();
+  const { stations, activeBooking, user, language, updatePreferences, refreshBookings } = useApp();
 
   const initialCode = route.params?.stationCode || activeBooking?.origin.code || 'MUM';
   const [stationCode, setStationCode] = useState(initialCode);
@@ -98,27 +66,43 @@ export const StationNavigationScreen: React.FC = () => {
   }, [stationCode, stations]);
 
   const station = stationDetail ?? stations.find((s) => s.code === stationCode) ?? stations[0];
-  const currentStep = NAV_STEPS[stepIdx];
+  const stationDisplayName = getStationLocalizedName(t, station.code, station.name);
+  const localizedStation = useMemo(
+    () => getLocalizedStationContent(station, language),
+    [station, language]
+  );
+  const currentStep = NAV_STEP_COORDS[stepIdx];
   const targetPlatform = activeBooking?.assignedPlatform ?? 1;
   const targetGate = activeBooking?.boardingGate ?? `${station.defaultBoardingGatePrefix}-1`;
   const firstPax = activeBooking?.passengers[0];
 
   const dynamicInstruction = useMemo(() => {
     if (currentStep.key === 'PLATFORM') {
-      return `Proceed to Platform ${targetPlatform} via Gate ${targetGate}.`;
+      return t('stationNav.dynamicPlatform', {
+        platform: targetPlatform,
+        gate: targetGate,
+      });
     }
     if (currentStep.key === 'COACH') {
       return firstPax
-        ? `Walk to Boarding Zone for Coach ${firstPax.coachCode} on Platform ${targetPlatform}.`
-        : `Stand at your Coach Zone indicator on Platform ${targetPlatform}.`;
+        ? t('stationNav.dynamicCoachWithPax', {
+            coach: firstPax.coachCode,
+            platform: targetPlatform,
+          })
+        : t('stationNav.dynamicCoachNoPax', { platform: targetPlatform });
     }
     if (currentStep.key === 'SEAT') {
       return firstPax
-        ? `Take Seat ${firstPax.seatNumber} in Coach ${firstPax.coachCode}.`
-        : 'Locate your reserved row & seat inside the coach.';
+        ? t('stationNav.dynamicSeatWithPax', {
+            seat: firstPax.seatNumber,
+            coach: firstPax.coachCode,
+          })
+        : t('stationNav.dynamicSeatNoPax');
     }
-    return stepFreeOnly ? currentStep.accessibleTip : currentStep.instruction;
-  }, [currentStep, targetPlatform, targetGate, firstPax, stepFreeOnly]);
+    return stepFreeOnly
+      ? t(`stationNav.steps.${currentStep.key}.accessibleTip`)
+      : t(`stationNav.steps.${currentStep.key}.instruction`);
+  }, [currentStep.key, targetPlatform, targetGate, firstPax, stepFreeOnly, t]);
 
   const handleToggleAccessible = async (val: boolean) => {
     setStepFreeOnly(val);
@@ -135,8 +119,8 @@ export const StationNavigationScreen: React.FC = () => {
   const handleRequestAssistance = async () => {
     if (!activeBooking) {
       Alert.alert(
-        'Assistance Desk Info',
-        `At ${station.name}, wheelchair & buggy assistance is available at the Entry Gate 1 Concierge Desk.`
+        t('stationNav.assistDeskTitle'),
+        t('stationNav.assistDeskBody', { name: stationDisplayName })
       );
       return;
     }
@@ -148,11 +132,15 @@ export const StationNavigationScreen: React.FC = () => {
       );
       await refreshBookings();
       Alert.alert(
-        'Assistance Confirmed',
-        `Station staff at ${station.name} have been notified for Platform ${targetPlatform} (${targetGate}).`
+        t('stationNav.assistConfirmTitle'),
+        t('stationNav.assistConfirmBody', {
+          name: stationDisplayName,
+          platform: targetPlatform,
+          gate: targetGate,
+        })
       );
     } catch (e) {
-      Alert.alert('Request Failed', (e as Error).message);
+      Alert.alert(t('stationNav.assistFailTitle'), (e as Error).message);
     } finally {
       setAssisting(false);
     }
@@ -160,8 +148,12 @@ export const StationNavigationScreen: React.FC = () => {
 
   return (
     <ScreenContainer
-      title="Station Navigation"
-      subtitle={`${station.name} (${station.code}) • Platform ${targetPlatform}`}
+      title={t('stationNav.title')}
+      subtitle={t('stationNav.subtitle', {
+        name: stationDisplayName,
+        code: station.code,
+        platform: targetPlatform,
+      })}
       rightAction={
         <Pressable onPress={() => setPickerVisible(true)} style={styles.switchBtn}>
           <Ionicons name="swap-horizontal" size={16} color={COLORS.accent} />
@@ -172,20 +164,23 @@ export const StationNavigationScreen: React.FC = () => {
       {/* Prototype Notice */}
       <View style={styles.protoBanner}>
         <Ionicons name="information-circle-outline" size={16} color={COLORS.warning} />
-        <Text style={styles.protoText}>
-          Illustrative prototype station layout — not an official as-built NHSRCL floor plan.
-        </Text>
+        <Text style={styles.protoText}>{t('stationNav.protoNotice')}</Text>
       </View>
 
       {/* Route Sequence Pill Strip */}
       <AppCard highlighted>
         <View style={styles.seqHeader}>
-          <Text style={styles.seqTitle}>Wayfinding Sequence</Text>
-          <StatusBadge label={`Step ${stepIdx + 1} / ${NAV_STEPS.length}`} />
+          <Text style={styles.seqTitle}>{t('stationNav.wayfindingTitle')}</Text>
+          <StatusBadge
+            label={t('stationNav.stepCounter', {
+              current: stepIdx + 1,
+              total: NAV_STEP_COORDS.length,
+            })}
+          />
         </View>
 
         <View style={styles.stepperRow}>
-          {NAV_STEPS.map((st, idx) => {
+          {NAV_STEP_COORDS.map((st, idx) => {
             const isCurrent = idx === stepIdx;
             const isDone = idx < stepIdx;
             return (
@@ -207,7 +202,7 @@ export const StationNavigationScreen: React.FC = () => {
                     (isCurrent || isDone) && styles.stepPillTextActive,
                   ]}
                 >
-                  {st.key}
+                  {t(`stationNav.steps.${st.key}.short`)}
                 </Text>
               </Pressable>
             );
@@ -215,13 +210,15 @@ export const StationNavigationScreen: React.FC = () => {
         </View>
 
         <View style={styles.instructionBox}>
-          <Text style={styles.instructionTitle}>{currentStep.title}</Text>
+          <Text style={styles.instructionTitle}>
+            {t(`stationNav.steps.${currentStep.key}.title`)}
+          </Text>
           <Text style={styles.instructionBody}>{dynamicInstruction}</Text>
         </View>
 
         <View style={styles.navBtnRow}>
           <AppButton
-            title="Prev Step"
+            title={t('stationNav.prevStep')}
             variant="secondary"
             compact
             disabled={stepIdx === 0}
@@ -229,10 +226,14 @@ export const StationNavigationScreen: React.FC = () => {
             onPress={() => setStepIdx((i) => Math.max(0, i - 1))}
           />
           <AppButton
-            title={stepIdx === NAV_STEPS.length - 1 ? 'At Seat ✓' : 'Next Step →'}
+            title={
+              stepIdx === NAV_STEP_COORDS.length - 1
+                ? t('stationNav.atSeat')
+                : t('stationNav.nextStep')
+            }
             compact
             style={styles.flex}
-            onPress={() => setStepIdx((i) => Math.min(NAV_STEPS.length - 1, i + 1))}
+            onPress={() => setStepIdx((i) => Math.min(NAV_STEP_COORDS.length - 1, i + 1))}
           />
         </View>
       </AppCard>
@@ -240,9 +241,11 @@ export const StationNavigationScreen: React.FC = () => {
       {/* Interactive Prototype Floor Plan Map */}
       <AppCard>
         <View style={styles.mapHeader}>
-          <Text style={styles.cardHeading}>Prototype Terminal Map</Text>
+          <Text style={styles.cardHeading}>{t('stationNav.mapTitle')}</Text>
           <Text style={styles.mapMeta}>
-            {station.isUnderground ? 'Underground B1–B3' : 'Concourse L1 → Platform L2'}
+            {station.isUnderground
+              ? t('stationNav.undergroundMeta')
+              : t('stationNav.elevatedMeta')}
           </Text>
         </View>
 
@@ -251,18 +254,21 @@ export const StationNavigationScreen: React.FC = () => {
             {/* Concourse & Platform Zones */}
             <Rect x={12} y={18} width={336} height={68} rx={10} fill="#142333" stroke="#253D52" strokeWidth={1.5} />
             <SvgText x={22} y={36} fill="#9AAAB8" fontSize={10} fontWeight="bold">
-              PLATFORM {targetPlatform} • GATE {targetGate}
+              {t('stationNav.mapPlatformLabel', {
+                platform: targetPlatform,
+                gate: targetGate,
+              })}
             </SvgText>
 
             <Rect x={12} y={96} width={336} height={78} rx={10} fill="#101C2A" stroke="#253D52" strokeWidth={1.5} />
             <SvgText x={22} y={114} fill="#9AAAB8" fontSize={10} fontWeight="bold">
-              CONCOURSE & SECURITY HALL
+              {t('stationNav.mapConcourseLabel')}
             </SvgText>
 
             {/* Route Path */}
-            {NAV_STEPS.map((st, idx) => {
-              if (idx === NAV_STEPS.length - 1) return null;
-              const next = NAV_STEPS[idx + 1];
+            {NAV_STEP_COORDS.map((st, idx) => {
+              if (idx === NAV_STEP_COORDS.length - 1) return null;
+              const next = NAV_STEP_COORDS[idx + 1];
               const activeSeg = idx < stepIdx;
               return (
                 <Line
@@ -279,15 +285,15 @@ export const StationNavigationScreen: React.FC = () => {
             })}
 
             {/* Lift Marker */}
-            <Rect x={156} y={92} width={38} height={18} rx={4} fill="#203448" stroke="#5AB2F7" strokeWidth={1} />
-            <SvgText x={175} y={104} fill="#5AB2F7" fontSize={9} fontWeight="bold" textAnchor="middle">
-              LIFTS
+            <Rect x={156} y={92} width={44} height={18} rx={4} fill="#203448" stroke="#5AB2F7" strokeWidth={1} />
+            <SvgText x={178} y={104} fill="#5AB2F7" fontSize={9} fontWeight="bold" textAnchor="middle">
+              {t('stationNav.mapLifts')}
             </SvgText>
 
             {/* Step Nodes */}
-            {NAV_STEPS.map((st, idx) => {
+            {NAV_STEP_COORDS.map((st, idx) => {
               const isCurrent = idx === stepIdx;
-              const isDest = idx === NAV_STEPS.length - 1;
+              const isDest = idx === NAV_STEP_COORDS.length - 1;
               return (
                 <React.Fragment key={st.key}>
                   <Circle
@@ -306,7 +312,7 @@ export const StationNavigationScreen: React.FC = () => {
                     fontWeight="bold"
                     textAnchor="middle"
                   >
-                    {st.key}
+                    {t(`stationNav.steps.${st.key}.short`)}
                   </SvgText>
                 </React.Fragment>
               );
@@ -316,8 +322,8 @@ export const StationNavigationScreen: React.FC = () => {
 
         <View style={styles.accessToggleRow}>
           <View style={styles.flex}>
-            <Text style={styles.accessTitle}>Accessible Step-Free Route (Lifts Only)</Text>
-            <Text style={styles.accessSub}>{station.accessibilityNotes}</Text>
+            <Text style={styles.accessTitle}>{t('stationNav.stepFreeTitle')}</Text>
+            <Text style={styles.accessSub}>{localizedStation.accessibilityNotes}</Text>
           </View>
           <Switch
             value={stepFreeOnly}
@@ -330,22 +336,26 @@ export const StationNavigationScreen: React.FC = () => {
 
       {/* Station Parking, Taxi, and Facilities */}
       <AppCard>
-        <Text style={styles.cardHeading}>Parking & Ground Mobility</Text>
+        <Text style={styles.cardHeading}>{t('stationNav.parkingTitle')}</Text>
         <View style={styles.detailBlock}>
           <Ionicons name="car-outline" size={18} color={COLORS.accent} />
           <View style={styles.flex}>
-            <Text style={styles.detailTitle}>{station.parkingInfo.levels}</Text>
+            <Text style={styles.detailTitle}>{localizedStation.parkingLevels}</Text>
             <Text style={styles.detailSub}>
-              {station.parkingInfo.evChargingBays} EV bays • {station.parkingInfo.accessibleSpaces} accessible spaces • {station.parkingInfo.pickupZone}
+              {t('stationNav.parkingSub', {
+                ev: station.parkingInfo.evChargingBays,
+                acc: station.parkingInfo.accessibleSpaces,
+                zone: localizedStation.pickupZone,
+              })}
             </Text>
           </View>
         </View>
         <View style={styles.detailBlock}>
           <Ionicons name="subway-outline" size={18} color={COLORS.info} />
           <View style={styles.flex}>
-            <Text style={styles.detailTitle}>{station.taxiInfo.bayLocation}</Text>
+            <Text style={styles.detailTitle}>{localizedStation.taxiBay}</Text>
             <Text style={styles.detailSub}>
-              {station.taxiInfo.appCabPickup} • {station.taxiInfo.metroLink}
+              {localizedStation.appCabPickup} • {localizedStation.metroLink}
             </Text>
           </View>
         </View>
@@ -353,28 +363,31 @@ export const StationNavigationScreen: React.FC = () => {
 
       {station.facilities?.length > 0 ? (
         <AppCard>
-          <Text style={styles.cardHeading}>Station Facilities & Lifts</Text>
-          {station.facilities.map((f) => (
-            <View key={f.id} style={styles.facRow}>
-              <View style={styles.flex}>
-                <Text style={styles.facName}>{f.name}</Text>
-                <Text style={styles.facMeta}>
-                  {f.zone} • {f.level}
-                </Text>
+          <Text style={styles.cardHeading}>{t('stationNav.facilitiesTitle')}</Text>
+          {station.facilities.map((f) => {
+            const locFac = localizedStation.facilities[f.id];
+            return (
+              <View key={f.id} style={styles.facRow}>
+                <View style={styles.flex}>
+                  <Text style={styles.facName}>{locFac?.name ?? f.name}</Text>
+                  <Text style={styles.facMeta}>
+                    {getLocalizedFacilityZone(f.zone, language)} • {locFac?.level ?? f.level}
+                  </Text>
+                </View>
+                {f.accessible ? (
+                  <Ionicons name="accessibility" size={16} color={COLORS.info} />
+                ) : null}
               </View>
-              {f.accessible ? (
-                <Ionicons name="accessibility" size={16} color={COLORS.info} />
-              ) : null}
-            </View>
-          ))}
+            );
+          })}
         </AppCard>
       ) : null}
 
       <AppButton
         title={
           activeBooking?.assistanceRequested
-            ? 'Assistance Requested ✓'
-            : 'Request Wheelchair / Escort Assistance'
+            ? t('stationNav.assistRequestedBtn')
+            : t('stationNav.requestAssistBtn')
         }
         variant={activeBooking?.assistanceRequested ? 'secondary' : 'ghost'}
         onPress={() => void handleRequestAssistance()}
@@ -384,7 +397,7 @@ export const StationNavigationScreen: React.FC = () => {
 
       <StationPickerModal
         visible={pickerVisible}
-        title="Inspect Station Floor Plan"
+        title={t('stationNav.pickerTitle')}
         stations={stations}
         selectedCode={station.code}
         onSelect={(st) => setStationCode(st.code)}

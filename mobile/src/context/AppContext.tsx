@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import React, {
   createContext,
   useCallback,
@@ -8,8 +9,11 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Platform } from 'react-native';
 import { FALLBACK_MAHSR_STATIONS } from '../constants/stations';
-import { apiClient } from '../services/apiClient';
+import { setI18nLanguage } from '../i18n';
+import { ApiError, apiClient } from '../services/apiClient';
+import { signOutFirebaseSilently } from '../services/firebasePhoneAuth';
 import { realtimeClient, RealtimeEnvelope } from '../services/realtimeClient';
 import {
   AccessibilityPrefs,
@@ -24,8 +28,40 @@ import {
 } from '../types/models';
 
 const STORAGE_TOKEN_KEY = 'mahsr_auth_token';
+const STORAGE_USER_KEY = 'mahsr_user_profile';
 const STORAGE_RECENT_SEARCHES_KEY = 'mahsr_recent_searches';
 const STORAGE_LANG_KEY = 'mahsr_language';
+
+async function readSecureToken(): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    return AsyncStorage.getItem(STORAGE_TOKEN_KEY);
+  }
+  const secure = await SecureStore.getItemAsync(STORAGE_TOKEN_KEY);
+  if (secure) return secure;
+  // Seamless migration from legacy AsyncStorage token on app update
+  const legacy = await AsyncStorage.getItem(STORAGE_TOKEN_KEY);
+  if (legacy) {
+    await SecureStore.setItemAsync(STORAGE_TOKEN_KEY, legacy);
+    await AsyncStorage.removeItem(STORAGE_TOKEN_KEY);
+    return legacy;
+  }
+  return null;
+}
+
+async function writeSecureToken(token: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    await AsyncStorage.setItem(STORAGE_TOKEN_KEY, token);
+    return;
+  }
+  await SecureStore.setItemAsync(STORAGE_TOKEN_KEY, token);
+}
+
+async function clearSecureToken(): Promise<void> {
+  await AsyncStorage.removeItem(STORAGE_TOKEN_KEY);
+  if (Platform.OS !== 'web') {
+    await SecureStore.deleteItemAsync(STORAGE_TOKEN_KEY);
+  }
+}
 
 interface AppContextValue {
   isHydrating: boolean;
@@ -54,6 +90,17 @@ interface AppContextValue {
     phone?: string;
     preferredLanguage?: LanguageCode;
   }) => Promise<void>;
+  requestPhoneOtp: (phone: string) => Promise<{
+    sent: boolean;
+    expiresInSeconds: number;
+    resendCooldownSeconds: number;
+  }>;
+  verifyPhoneOtp: (payload: {
+    phone: string;
+    otp: string;
+    fullName?: string;
+  }) => Promise<void>;
+  authenticateWithFirebasePhoneToken: (idToken: string, fullName?: string) => Promise<void>;
   continueAsGuest: (fullName?: string, lang?: LanguageCode) => Promise<void>;
   signOut: () => Promise<void>;
   setLanguage: (lang: LanguageCode) => Promise<void>;
@@ -164,8 +211,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let mounted = true;
     (async () => {
       try {
-        const [storedToken, storedSearches, storedLang] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_TOKEN_KEY),
+        const [storedToken, storedUserRaw, storedSearches, storedLang] = await Promise.all([
+          readSecureToken(),
+          AsyncStorage.getItem(STORAGE_USER_KEY),
           AsyncStorage.getItem(STORAGE_RECENT_SEARCHES_KEY),
           AsyncStorage.getItem(STORAGE_LANG_KEY),
         ]);
@@ -178,7 +226,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
         if (storedLang && mounted) {
-          setLanguageState(storedLang as LanguageCode);
+          const validLang = storedLang as LanguageCode;
+          setLanguageState(validLang);
+          setI18nLanguage(validLang);
         }
 
         // Load official 12 stations from backend
@@ -198,12 +248,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (mounted) {
               setToken(storedToken);
               setUser(meRes.user);
-              setLanguageState(meRes.user.preferredLanguage);
+              const resolvedLang = (storedLang as LanguageCode) || meRes.user.preferredLanguage;
+              setLanguageState(resolvedLang);
+              setI18nLanguage(resolvedLang);
+              await AsyncStorage.setItem(STORAGE_USER_KEY, JSON.stringify(meRes.user));
               await Promise.all([refreshBookings(), refreshNotifications()]);
             }
-          } catch {
-            await AsyncStorage.removeItem(STORAGE_TOKEN_KEY);
-            apiClient.setToken(null);
+          } catch (err) {
+            if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
+              await clearSecureToken();
+              await AsyncStorage.removeItem(STORAGE_USER_KEY);
+              apiClient.setToken(null);
+            } else if (storedUserRaw && mounted) {
+              try {
+                const cachedUser = JSON.parse(storedUserRaw) as UserProfile;
+                setToken(storedToken);
+                setUser(cachedUser);
+              } catch {
+                await clearSecureToken();
+                apiClient.setToken(null);
+              }
+            }
           }
         }
       } finally {
@@ -286,11 +351,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const applyAuthSession = useCallback(
     async (newToken: string, newUser: UserProfile) => {
       apiClient.setToken(newToken);
-      await AsyncStorage.setItem(STORAGE_TOKEN_KEY, newToken);
+      await writeSecureToken(newToken);
+      await AsyncStorage.setItem(STORAGE_USER_KEY, JSON.stringify(newUser));
       await AsyncStorage.setItem(STORAGE_LANG_KEY, newUser.preferredLanguage);
       setToken(newToken);
       setUser(newUser);
       setLanguageState(newUser.preferredLanguage);
+      setI18nLanguage(newUser.preferredLanguage);
       await Promise.all([refreshBookings(), refreshNotifications()]);
     },
     [refreshBookings, refreshNotifications]
@@ -318,6 +385,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [applyAuthSession]
   );
 
+  const requestPhoneOtp = useCallback(async (phone: string) => {
+    return apiClient.requestPhoneOtp(phone);
+  }, []);
+
+  const verifyPhoneOtp = useCallback(
+    async (payload: { phone: string; otp: string; fullName?: string }) => {
+      const res = await apiClient.verifyPhoneOtp({
+        ...payload,
+        preferredLanguage: language,
+      });
+      await applyAuthSession(res.token, res.user);
+    },
+    [applyAuthSession, language]
+  );
+
+  const authenticateWithFirebasePhoneToken = useCallback(
+    async (idToken: string, fullName?: string) => {
+      const res = await apiClient.authenticateWithFirebasePhone({
+        idToken,
+        fullName,
+        preferredLanguage: language,
+      });
+      await applyAuthSession(res.token, res.user);
+    },
+    [applyAuthSession, language]
+  );
+
   const continueAsGuest = useCallback(
     async (fullName?: string, lang?: LanguageCode) => {
       const res = await apiClient.guestSession(fullName, lang ?? language);
@@ -329,7 +423,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signOut = useCallback(async () => {
     realtimeClient.disconnect();
     apiClient.setToken(null);
-    await AsyncStorage.removeItem(STORAGE_TOKEN_KEY);
+    await signOutFirebaseSilently();
+    await clearSecureToken();
+    await AsyncStorage.removeItem(STORAGE_USER_KEY);
     setToken(null);
     setUser(null);
     setBookings([]);
@@ -344,11 +440,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setLanguage = useCallback(
     async (lang: LanguageCode) => {
       setLanguageState(lang);
+      setI18nLanguage(lang);
       await AsyncStorage.setItem(STORAGE_LANG_KEY, lang);
       if (token) {
         try {
           const res = await apiClient.updatePreferences({ preferredLanguage: lang });
           setUser(res.user);
+          await AsyncStorage.setItem(STORAGE_USER_KEY, JSON.stringify(res.user));
         } catch {
           // local pref saved
         }
@@ -367,8 +465,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }) => {
       const res = await apiClient.updatePreferences(payload);
       setUser(res.user);
+      await AsyncStorage.setItem(STORAGE_USER_KEY, JSON.stringify(res.user));
       if (payload.preferredLanguage) {
         setLanguageState(payload.preferredLanguage);
+        setI18nLanguage(payload.preferredLanguage);
         await AsyncStorage.setItem(STORAGE_LANG_KEY, payload.preferredLanguage);
       }
     },
@@ -443,6 +543,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dismissBanner: () => setBannerNotification(null),
     signIn,
     register,
+    requestPhoneOtp,
+    verifyPhoneOtp,
+    authenticateWithFirebasePhoneToken,
     continueAsGuest,
     signOut,
     setLanguage,

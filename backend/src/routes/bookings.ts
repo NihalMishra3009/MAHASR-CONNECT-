@@ -499,7 +499,13 @@ router.post('/', requireAuth, async (req, res, next) => {
           eventType: 'BOOKING_CONFIRMED',
           title: `Booking Confirmed • ${bookingRef}`,
           body: `Your seats (${seatLabels.join(', ')}) on Train ${sched.train_number} (${originCode} → ${destCode}) are confirmed.`,
-          metadata: { bookingRef, trainNumber: sched.train_number, seats: seatLabels },
+          metadata: {
+            bookingRef,
+            trainNumber: sched.train_number,
+            originCode,
+            destCode,
+            seats: seatLabels,
+          },
           dedupeKey: `BOOKING_CONFIRMED:${newBookingId}`,
         },
         client

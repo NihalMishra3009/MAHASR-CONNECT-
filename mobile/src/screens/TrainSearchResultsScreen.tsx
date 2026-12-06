@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Pressable,
@@ -27,6 +28,7 @@ type SortMode = 'EARLIEST' | 'FASTEST' | 'CHEAPEST';
 type FilterMode = 'ALL' | 'LIMITED_STOP' | 'ALL_STOP' | 'EXPRESS_SHUTTLE';
 
 export const TrainSearchResultsScreen: React.FC = () => {
+  const { t } = useTranslation();
   const route = useRoute<ResultsRoute>();
   const navigation = useNavigation<ResultsNav>();
   const { fromCode, toCode, date, passengers } = route.params;
@@ -74,10 +76,12 @@ export const TrainSearchResultsScreen: React.FC = () => {
     });
   }, [trains, sortMode, filterMode]);
 
+  const paxLabel = passengers === 1 ? t('common.passenger') : t('common.passengers');
+
   return (
     <ScreenContainer
       title={`${fromCode} → ${toCode}`}
-      subtitle={`${date} • ${passengers} ${passengers === 1 ? 'Passenger' : 'Passengers'}`}
+      subtitle={t('searchResults.subtitle', { date, count: passengers, label: paxLabel })}
       onBack={() => navigation.goBack()}
     >
       {/* Sort & Service Filters */}
@@ -90,7 +94,11 @@ export const TrainSearchResultsScreen: React.FC = () => {
               style={[styles.chip, sortMode === s && styles.chipActive]}
             >
               <Text style={[styles.chipText, sortMode === s && styles.chipTextActive]}>
-                Sort: {s === 'EARLIEST' ? 'Departure' : s === 'FASTEST' ? 'Duration' : 'Fare'}
+                {s === 'EARLIEST'
+                  ? t('searchResults.sortDeparture')
+                  : s === 'FASTEST'
+                  ? t('searchResults.sortDuration')
+                  : t('searchResults.sortFare')}
               </Text>
             </Pressable>
           ))}
@@ -99,10 +107,10 @@ export const TrainSearchResultsScreen: React.FC = () => {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
           {(
             [
-              { key: 'ALL', label: 'All Services' },
-              { key: 'LIMITED_STOP', label: 'Limited Stop' },
-              { key: 'EXPRESS_SHUTTLE', label: 'Express' },
-              { key: 'ALL_STOP', label: 'All 12 Stops' },
+              { key: 'ALL', label: t('searchResults.filterAll') },
+              { key: 'LIMITED_STOP', label: t('searchResults.filterLimited') },
+              { key: 'EXPRESS_SHUTTLE', label: t('searchResults.filterExpress') },
+              { key: 'ALL_STOP', label: t('searchResults.filterAllStops') },
             ] as Array<{ key: FilterMode; label: string }>
           ).map((f) => (
             <Pressable
@@ -121,22 +129,26 @@ export const TrainSearchResultsScreen: React.FC = () => {
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={COLORS.accent} />
-          <Text style={styles.stateText}>Searching MAHSR schedules…</Text>
+          <Text style={styles.stateText}>{t('searchResults.searching')}</Text>
         </View>
       ) : error ? (
         <AppCard style={styles.centerBox}>
           <Ionicons name="alert-circle-outline" size={32} color={COLORS.error} />
           <Text style={styles.errorText}>{error}</Text>
-          <AppButton title="Retry Search" compact onPress={() => void fetchResults()} />
+          <AppButton
+            title={t('searchResults.retrySearch')}
+            compact
+            onPress={() => void fetchResults()}
+          />
         </AppCard>
       ) : displayedTrains.length === 0 ? (
         <AppCard style={styles.centerBox}>
           <Ionicons name="train-outline" size={32} color={COLORS.textMuted} />
           <Text style={styles.stateText}>
-            No bullet train services match this filter between {fromCode} and {toCode}.
+            {t('searchResults.emptyFilter', { from: fromCode, to: toCode })}
           </Text>
           <AppButton
-            title="Show All Services"
+            title={t('searchResults.showAllServices')}
             variant="secondary"
             compact
             onPress={() => setFilterMode('ALL')}
@@ -153,16 +165,19 @@ export const TrainSearchResultsScreen: React.FC = () => {
               }
             >
               <View style={styles.cardHeader}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.trainNumber}>
                     #{train.trainNumber} • {train.trainName}
                   </Text>
                   <Text style={styles.directionText}>
-                    {train.direction} • {train.distanceKm} km
+                    {t(`directions.${train.direction}`, { defaultValue: train.direction })} •{' '}
+                    {train.distanceKm} {t('common.km')}
                   </Text>
                 </View>
                 <StatusBadge
-                  label={train.serviceType.replace('_', ' ')}
+                  label={t(`serviceTypes.${train.serviceType}`, {
+                    defaultValue: train.serviceType.replace('_', ' '),
+                  })}
                   color={train.serviceType === 'ALL_STOP' ? COLORS.info : COLORS.accent}
                   backgroundColor={
                     train.serviceType === 'ALL_STOP' ? COLORS.infoMuted : COLORS.accentMuted
@@ -178,7 +193,7 @@ export const TrainSearchResultsScreen: React.FC = () => {
 
                 <View style={styles.durationWrap}>
                   <Text style={styles.durationText}>
-                    {formatDurationMinutes(train.durationMinutes)}
+                    {formatDurationMinutes(train.durationMinutes, t)}
                   </Text>
                   <View style={styles.lineBar}>
                     <View style={styles.dot} />
@@ -189,10 +204,12 @@ export const TrainSearchResultsScreen: React.FC = () => {
                   </View>
                   <Text style={styles.stopsCount}>
                     {train.intermediateStopsCount === 0
-                      ? 'Non-stop'
-                      : `${train.intermediateStopsCount} intermediate ${
-                          train.intermediateStopsCount === 1 ? 'stop' : 'stops'
-                        }`}
+                      ? t('searchResults.nonStop')
+                      : train.intermediateStopsCount === 1
+                      ? t('searchResults.intermediateOne')
+                      : t('searchResults.intermediateMany', {
+                          count: train.intermediateStopsCount,
+                        })}
                   </Text>
                 </View>
 
@@ -207,7 +224,9 @@ export const TrainSearchResultsScreen: React.FC = () => {
                   const info = train.classes[cls];
                   return (
                     <View key={cls} style={styles.classPill}>
-                      <Text style={styles.classLabel}>{cls.slice(0, 4)}</Text>
+                      <Text style={styles.classLabel}>
+                        {t(`trainDetails.classes.${cls}.short`)}
+                      </Text>
                       <Text style={styles.classFare}>{formatCurrencyInr(info.fareInr)}</Text>
                       <Text
                         style={[
@@ -215,7 +234,7 @@ export const TrainSearchResultsScreen: React.FC = () => {
                           info.availableSeats < passengers && styles.classSoldOut,
                         ]}
                       >
-                        {info.availableSeats} seats
+                        {t('searchResults.seatsCount', { count: info.availableSeats })}
                       </Text>
                     </View>
                   );
@@ -223,9 +242,7 @@ export const TrainSearchResultsScreen: React.FC = () => {
               </View>
             </AppCard>
           ))}
-          <Text style={styles.disclaimer}>
-            All fares and schedules shown are illustrative sample data for MAHSR Connect.
-          </Text>
+          <Text style={styles.disclaimer}>{t('searchResults.disclaimer')}</Text>
         </View>
       )}
     </ScreenContainer>

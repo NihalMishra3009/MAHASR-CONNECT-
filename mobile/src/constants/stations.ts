@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { Station } from '../types/models';
 
 /**
@@ -247,13 +248,30 @@ export const FALLBACK_MAHSR_STATIONS: Station[] = [
   },
 ];
 
-export function formatDurationMinutes(totalMinutes: number): string {
+export function formatDurationMinutes(
+  totalMinutes: number,
+  t?: TFunction
+): string {
   const hrs = Math.floor(totalMinutes / 60);
   const mins = Math.round(totalMinutes % 60);
-  if (hrs <= 0) return `${mins}m`;
-  return `${hrs}h ${mins.toString().padStart(2, '0')}m`;
+  const hUnit = t ? t('common.hrShort') : 'h';
+  const mUnit = t ? t('common.minShort') : 'm';
+  if (hrs <= 0) return `${mins}${mUnit}`;
+  return `${hrs}${hUnit} ${mins.toString().padStart(2, '0')}${mUnit}`;
 }
 
 export function formatCurrencyInr(amount: number): string {
   return `₹${amount.toLocaleString('en-IN')}`;
+}
+
+export function getStationLocalizedName(
+  t: TFunction,
+  code: string,
+  fallbackName: string
+): string {
+  return t(`stationNames.${code}`, { defaultValue: fallbackName });
+}
+
+export function getStateLocalizedName(t: TFunction, state: string): string {
+  return t(`states.${state}`, { defaultValue: state });
 }

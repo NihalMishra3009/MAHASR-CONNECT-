@@ -1,258 +1,650 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '../components/AppButton';
-import { AppCard } from '../components/AppCard';
 import { AppInput } from '../components/AppInput';
 import { useApp } from '../context/AppContext';
+import { LANGUAGE_META } from '../i18n';
+import { ApiError } from '../services/apiClient';
+import {
+  FirebasePhoneAuthError,
+  PhoneConfirmationHandle,
+  sendFirebasePhoneOtp,
+  verifyFirebasePhoneOtp,
+} from '../services/firebasePhoneAuth';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
-import { LanguageCode } from '../types/models';
 
-const LANGUAGES: Array<{ code: LanguageCode; label: string; native: string }> = [
-  { code: 'en', label: 'English', native: 'EN' },
-  { code: 'hi', label: 'Hindi', native: 'हिन्दी' },
-  { code: 'gu', label: 'Gujarati', native: 'ગુજરાતી' },
-  { code: 'mr', label: 'Marathi', native: 'मराठी' },
+type AuthMode = 'welcome' | 'mobile' | 'otp' | 'email' | 'register';
+
+interface CountryOption {
+  code: string;
+  dial: string;
+  name: string;
+  flag: string;
+}
+
+const COUNTRIES: CountryOption[] = [
+  { code: 'IN', dial: '+91', name: 'India', flag: '🇮🇳' },
+  { code: 'AE', dial: '+971', name: 'United Arab Emirates', flag: '🇦🇪' },
+  { code: 'SG', dial: '+65', name: 'Singapore', flag: '🇸🇬' },
+  { code: 'JP', dial: '+81', name: 'Japan', flag: '🇯🇵' },
+  { code: 'GB', dial: '+44', name: 'United Kingdom', flag: '🇬🇧' },
+  { code: 'US', dial: '+1', name: 'United States', flag: '🇺🇸' },
 ];
 
 export const SplashOnboardingScreen: React.FC = () => {
-  const { language, setLanguage, signIn, register, continueAsGuest } = useApp();
-  const [mode, setMode] = useState<'welcome' | 'login' | 'register'>('welcome');
+  const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const {
+    language,
+    setLanguage,
+    authenticateWithFirebasePhoneToken,
+    signIn,
+    register,
+    continueAsGuest,
+  } = useApp();
+
+  const [mode, setMode] = useState<AuthMode>('welcome');
+  const [country, setCountry] = useState<CountryOption>(COUNTRIES[0]);
+  const [countryModalOpen, setCountryModalOpen] = useState(false);
+
+  const [mobileDigits, setMobileDigits] = useState('');
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [firebaseConfirmation, setFirebaseConfirmation] =
+    useState<PhoneConfirmationHandle | null>(null);
+  const [smsNotConfigured, setSmsNotConfigured] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phoneOptional, setPhoneOptional] = useState('');
+
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const otpInputsRef = useRef<Array<React.ComponentRef<typeof TextInput> | null>>([]);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setResendSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendSeconds]);
+
+  const cleanedDigits = mobileDigits.replace(/\D/g, '');
+  const fullPhoneE164 = `${country.dial}${cleanedDigits}`;
+
+  const validatePhone = (): string | null => {
+    if (country.dial === '+91') {
+      if (!/^[6-9]\d{9}$/.test(cleanedDigits)) {
+        return t('auth.errors.invalidPhoneIndia');
+      }
+      return null;
+    }
+    if (cleanedDigits.length < 7 || cleanedDigits.length > 14) {
+      return t('auth.errors.invalidPhoneGlobal');
+    }
+    return null;
+  };
 
   const handleGuest = async () => {
     setError(null);
     setLoading(true);
     try {
-      await continueAsGuest('Guest Passenger', language);
+      await continueAsGuest(undefined, language);
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message || t('auth.errors.genericAuthFailed'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDemoUser = async () => {
+  const handleRequestOtp = async () => {
     setError(null);
+    setSmsNotConfigured(false);
+    const phoneErr = validatePhone();
+    if (phoneErr) {
+      setError(phoneErr);
+      return;
+    }
+    if (mode === 'otp' && resendSeconds > 0) {
+      return;
+    }
+
     setLoading(true);
     try {
-      await signIn('aarav.mehta@mahsr-demo.in', 'DemoPass@2026');
+      const confirmation = await sendFirebasePhoneOtp(fullPhoneE164);
+      setFirebaseConfirmation(confirmation);
+      setOtpDigits(['', '', '', '', '', '']);
+      setResendSeconds(60);
+      setMode('otp');
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof FirebasePhoneAuthError) {
+        if (e.translationKey === 'firebaseTooManyRequests') {
+          setResendSeconds((prev) => Math.max(prev, 60));
+        }
+        setError(t(`auth.errors.${e.translationKey}`));
+      } else {
+        setError((e as Error).message || t('auth.errors.genericAuthFailed'));
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSubmit = async () => {
+  const handleOtpChange = (index: number, value: string) => {
+    const onlyDigits = value.replace(/\D/g, '');
+    if (onlyDigits.length > 1) {
+      // Handle pasted 6-digit OTP
+      const chars = onlyDigits.slice(0, 6).split('');
+      const next = ['', '', '', '', '', ''];
+      chars.forEach((c, i) => {
+        next[i] = c;
+      });
+      setOtpDigits(next);
+      const focusIdx = Math.min(chars.length, 5);
+      otpInputsRef.current[focusIdx]?.focus();
+      return;
+    }
+
+    const next = [...otpDigits];
+    next[index] = onlyDigits;
+    setOtpDigits(next);
+    if (onlyDigits && index < 5) {
+      otpInputsRef.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyPress = (index: number, key: string) => {
+    if (key === 'Backspace' && !otpDigits[index] && index > 0) {
+      const next = [...otpDigits];
+      next[index - 1] = '';
+      setOtpDigits(next);
+      otpInputsRef.current[index - 1]?.focus();
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setError(null);
+    const code = otpDigits.join('');
+    if (!/^\d{6}$/.test(code)) {
+      setError(t('auth.errors.invalidOtp'));
+      return;
+    }
+    if (!firebaseConfirmation) {
+      setError(t('auth.errors.firebaseCodeExpired'));
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const idToken = await verifyFirebasePhoneOtp(firebaseConfirmation, code);
+      await authenticateWithFirebasePhoneToken(idToken);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e) {
+      if (e instanceof FirebasePhoneAuthError) {
+        if (e.translationKey === 'firebaseCodeExpired') {
+          setFirebaseConfirmation(null);
+        }
+        setError(t(`auth.errors.${e.translationKey}`));
+      } else if (e instanceof ApiError) {
+        if (e.code === 'FIREBASE_TOKEN_EXPIRED' || e.code === 'FIREBASE_TOKEN_REVOKED') {
+          setFirebaseConfirmation(null);
+        }
+        setError(e.message || t('auth.errors.genericAuthFailed'));
+      } else {
+        setError((e as Error).message || t('auth.errors.genericAuthFailed'));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEmailSubmit = async () => {
     setError(null);
     if (!email.trim() || !password) {
-      setError('Please enter your email and password.');
+      setError(t('auth.errors.emptyEmailPassword'));
       return;
     }
-    if (mode === 'register' && fullName.trim().length < 2) {
-      setError('Please enter your full name.');
-      return;
+    if (mode === 'register') {
+      if (fullName.trim().length < 2) {
+        setError(t('auth.errors.shortName'));
+        return;
+      }
+      if (password.length < 6) {
+        setError(t('auth.errors.shortPassword'));
+        return;
+      }
     }
 
     setLoading(true);
     try {
-      if (mode === 'login') {
+      if (mode === 'email') {
         await signIn(email.trim(), password);
       } else {
         await register({
           email: email.trim(),
           password,
           fullName: fullName.trim(),
-          phone: phone.trim() || undefined,
+          phone: phoneOptional.trim() || undefined,
           preferredLanguage: language,
         });
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message || t('auth.errors.genericAuthFailed'));
     } finally {
       setLoading(false);
     }
   };
 
+  const renderLanguageSelector = () => (
+    <View style={styles.langSection}>
+      <Text style={styles.langLabel}>{t('welcome.preferredLanguage')}</Text>
+      <View style={styles.langRow}>
+        {LANGUAGE_META.map((item) => {
+          const active = language === item.code;
+          return (
+            <Pressable
+              key={item.code}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                void setLanguage(item.code);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${item.nativeLabel} (${item.englishLabel})`}
+              style={[styles.langChip, active && styles.langChipActive]}
+            >
+              <Text
+                style={[styles.langNative, active && styles.langTextActive]}
+                numberOfLines={1}
+              >
+                {item.nativeLabel}
+              </Text>
+              <Text style={styles.langSub} numberOfLines={1}>
+                {item.englishLabel}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      {/* Full-bleed edge-to-edge portrait bullet train photography */}
+      <Image
+        source={require('../../assets/images/bullet-train-hero-portrait.jpg')}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        contentPosition="center"
+        transition={250}
+      />
+
+      {/* Dark navy cinematic tint for crisp foreground legibility */}
+      <LinearGradient
+        colors={[
+          'rgba(9, 14, 22, 0.42)',
+          'rgba(9, 14, 22, 0.22)',
+          'rgba(9, 14, 22, 0.78)',
+          'rgba(9, 14, 22, 0.96)',
+        ]}
+        locations={[0, 0.34, 0.65, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingTop: Math.max(insets.top, 20) + SPACING.md,
+              paddingBottom: Math.max(insets.bottom, 20) + SPACING.lg,
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Animated.View entering={FadeIn.duration(400)} style={styles.heroWrap}>
-            <Image
-              source={require('../../assets/images/bullet-train-hero.jpg')}
-              style={styles.heroImage}
-              contentFit="cover"
-              transition={300}
-            />
-            <LinearGradient
-              colors={['rgba(9,14,22,0.1)', 'rgba(9,14,22,0.85)', COLORS.bg]}
-              style={styles.heroGradient}
-            />
-            <View style={styles.heroOverlay}>
+          {/* Top Bar */}
+          <Animated.View entering={FadeIn.duration(350)} style={styles.topHeader}>
+            {mode !== 'welcome' ? (
+              <Pressable
+                onPress={() => {
+                  setError(null);
+                  setSmsNotConfigured(false);
+                  if (mode === 'otp') {
+                    setMode('mobile');
+                  } else if (mode === 'register') {
+                    setMode('email');
+                  } else {
+                    setMode('welcome');
+                  }
+                }}
+                style={styles.backPill}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.goBack')}
+              >
+                <Ionicons name="chevron-back" size={18} color={COLORS.textPrimary} />
+                <Text style={styles.backPillText}>{t('common.back')}</Text>
+              </Pressable>
+            ) : (
               <View style={styles.corridorPill}>
                 <View style={styles.corridorDot} />
-                <Text style={styles.corridorPillText}>12 STATIONS • 320 KM/H</Text>
+                <Text style={styles.corridorPillText}>{t('welcome.corridorBadge')}</Text>
               </View>
-              <Text style={styles.heroTitle}>MAHSR Connect</Text>
-              <Text style={styles.heroDesc}>
-                Plan, book, navigate stations, board & track your Mumbai–Ahmedabad bullet train journey in real time.
-              </Text>
-            </View>
+            )}
           </Animated.View>
 
-          <Animated.View entering={FadeInDown.delay(100).duration(360)} style={styles.section}>
-            <Text style={styles.sectionLabel}>Preferred Language</Text>
-            <View style={styles.langRow}>
-              {LANGUAGES.map((item) => {
-                const active = language === item.code;
-                return (
-                  <Pressable
-                    key={item.code}
-                    onPress={() => void setLanguage(item.code)}
-                    style={[styles.langChip, active && styles.langChipActive]}
-                  >
-                    <Text style={[styles.langNative, active && styles.langTextActive]}>
-                      {item.native}
-                    </Text>
-                    <Text style={styles.langSub}>{item.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Animated.View>
+          <View style={styles.spacer} />
 
           {mode === 'welcome' ? (
-            <Animated.View entering={FadeInDown.delay(160).duration(360)} style={styles.actionsWrap}>
-              <AppButton
-                title="Continue as Guest Passenger"
-                onPress={handleGuest}
-                loading={loading}
-                icon={<Ionicons name="compass-outline" size={18} color={COLORS.bg} />}
-              />
-              <AppButton
-                title="Quick Demo Sign-In (Aarav Mehta)"
-                variant="secondary"
-                onPress={handleDemoUser}
-                loading={loading}
-                icon={<Ionicons name="sparkles-outline" size={18} color={COLORS.accent} />}
-              />
-              <View style={styles.authSplitRow}>
-                <AppButton
-                  title="Sign In"
-                  variant="ghost"
-                  onPress={() => {
-                    setError(null);
-                    setMode('login');
-                  }}
-                  style={styles.flex}
-                />
-                <AppButton
-                  title="Create Account"
-                  variant="ghost"
-                  onPress={() => {
-                    setError(null);
-                    setMode('register');
-                  }}
-                  style={styles.flex}
-                />
+            <Animated.View entering={FadeInDown.duration(380)} style={styles.bottomDeck}>
+              <View style={styles.brandBlock}>
+                <Text style={styles.heroTitle}>{t('welcome.title')}</Text>
+                <Text style={styles.heroSubtitle}>{t('welcome.subtitle')}</Text>
+                <Text style={styles.heroDesc}>{t('welcome.supportingText')}</Text>
               </View>
-              {error ? <Text style={styles.errorText}>{error}</Text> : null}
-            </Animated.View>
-          ) : (
-            <Animated.View entering={FadeInDown.duration(260)}>
-              <AppCard style={styles.authCard}>
-                <View style={styles.authHeader}>
-                  <Text style={styles.authTitle}>
-                    {mode === 'login' ? 'Passenger Sign In' : 'Create Passenger Profile'}
-                  </Text>
-                  <Pressable onPress={() => setMode('welcome')}>
-                    <Text style={styles.linkText}>Back</Text>
-                  </Pressable>
-                </View>
 
-                {mode === 'register' ? (
-                  <>
-                    <AppInput
-                      label="Full Name"
-                      placeholder="e.g. Aarav Mehta"
-                      value={fullName}
-                      onChangeText={setFullName}
-                    />
-                    <AppInput
-                      label="Mobile Number (Optional)"
-                      placeholder="+91 98201 00000"
-                      keyboardType="phone-pad"
-                      value={phone}
-                      onChangeText={setPhone}
-                    />
-                  </>
-                ) : null}
+              {renderLanguageSelector()}
 
-                <AppInput
-                  label="Email Address"
-                  placeholder="passenger@example.com"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  value={email}
-                  onChangeText={setEmail}
+              <View style={styles.actionsWrap}>
+                <AppButton
+                  title={t('welcome.continueMobile')}
+                  onPress={() => {
+                    setError(null);
+                    setSmsNotConfigured(false);
+                    setMode('mobile');
+                  }}
+                  icon={<Ionicons name="call-outline" size={19} color={COLORS.bg} />}
                 />
-                <AppInput
-                  label="Password"
-                  placeholder="Minimum 6 characters"
-                  secureTextEntry
-                  value={password}
-                  onChangeText={setPassword}
-                />
+
+                <Pressable
+                  onPress={() => void handleGuest()}
+                  disabled={loading}
+                  style={({ pressed }) => [
+                    styles.guestButton,
+                    pressed && styles.guestButtonPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('welcome.continueGuest')}
+                >
+                  <Ionicons name="compass-outline" size={18} color={COLORS.textPrimary} />
+                  <Text style={styles.guestButtonText}>{t('welcome.continueGuest')}</Text>
+                </Pressable>
 
                 {error ? <Text style={styles.errorText}>{error}</Text> : null}
+              </View>
 
-                <AppButton
-                  title={mode === 'login' ? 'Sign In & Continue' : 'Register & Continue'}
-                  onPress={handleSubmit}
-                  loading={loading}
+              <Text style={styles.disclaimer}>{t('welcome.disclaimer')}</Text>
+            </Animated.View>
+          ) : mode === 'mobile' ? (
+            <Animated.View entering={FadeInDown.duration(280)} style={styles.authSheet}>
+              <Text style={styles.sheetTitle}>{t('auth.mobileTitle')}</Text>
+              <Text style={styles.sheetSubtitle}>{t('auth.mobileSubtitle')}</Text>
+
+              <Text style={styles.fieldLabel}>{t('auth.countryLabel')}</Text>
+              <Pressable
+                onPress={() => setCountryModalOpen(true)}
+                style={styles.countryPicker}
+                accessibilityRole="button"
+                accessibilityLabel={t('auth.selectCountry')}
+              >
+                <Text style={styles.countryFlag}>{country.flag}</Text>
+                <Text style={styles.countryName}>{country.name}</Text>
+                <Text style={styles.countryDial}>{country.dial}</Text>
+                <Ionicons name="chevron-down" size={16} color={COLORS.textSecondary} />
+              </Pressable>
+
+              <Text style={styles.fieldLabel}>{t('auth.mobileLabel')}</Text>
+              <View style={styles.phoneInputRow}>
+                <View style={styles.dialBadge}>
+                  <Text style={styles.dialBadgeText}>{country.dial}</Text>
+                </View>
+                <TextInput
+                  value={mobileDigits}
+                  onChangeText={(txt) => {
+                    setError(null);
+                    setSmsNotConfigured(false);
+                    setMobileDigits(txt.replace(/[^\d\s]/g, ''));
+                  }}
+                  placeholder={t('auth.mobilePlaceholder')}
+                  placeholderTextColor={COLORS.textMuted}
+                  keyboardType="phone-pad"
+                  maxLength={15}
+                  style={styles.phoneInput}
+                  autoFocus
                 />
-              </AppCard>
+              </View>
+
+              {smsNotConfigured ? (
+                <View style={styles.noticeBox}>
+                  <View style={styles.noticeHeader}>
+                    <Ionicons name="alert-circle" size={18} color={COLORS.warning} />
+                    <Text style={styles.noticeTitle}>{t('auth.smsNotConfiguredTitle')}</Text>
+                  </View>
+                  <Text style={styles.noticeBody}>{t('auth.smsNotConfiguredBody')}</Text>
+                </View>
+              ) : null}
+
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+              <AppButton
+                title={t('auth.continueBtn')}
+                onPress={() => void handleRequestOtp()}
+                loading={loading}
+                icon={<Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.bg} />}
+              />
+
+              <View style={styles.secondaryLinksRow}>
+                <Pressable
+                  onPress={() => {
+                    setError(null);
+                    setMode('email');
+                  }}
+                  style={styles.textLinkBtn}
+                >
+                  <Text style={styles.linkText}>{t('auth.emailLink')}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleGuest()}
+                  disabled={loading}
+                  style={styles.textLinkBtn}
+                >
+                  <Text style={styles.mutedLinkText}>{t('welcome.continueGuest')}</Text>
+                </Pressable>
+              </View>
+            </Animated.View>
+          ) : mode === 'otp' ? (
+            <Animated.View entering={FadeInDown.duration(280)} style={styles.authSheet}>
+              <Text style={styles.sheetTitle}>{t('auth.otpTitle')}</Text>
+              <Text style={styles.sheetSubtitle}>
+                {t('auth.otpSubtitle', { phone: fullPhoneE164 })}
+              </Text>
+
+              <Text style={styles.fieldLabel}>{t('auth.otpLabel')}</Text>
+              <View style={styles.otpRow}>
+                {otpDigits.map((digit, idx) => (
+                  <TextInput
+                    key={idx}
+                    ref={(el) => {
+                      otpInputsRef.current[idx] = el;
+                    }}
+                    value={digit}
+                    onChangeText={(val) => handleOtpChange(idx, val)}
+                    onKeyPress={({ nativeEvent }) => handleOtpKeyPress(idx, nativeEvent.key)}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    textContentType="oneTimeCode"
+                    autoComplete="sms-otp"
+                    style={[styles.otpBox, digit ? styles.otpBoxFilled : null]}
+                    selectTextOnFocus
+                  />
+                ))}
+              </View>
+
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+              <AppButton
+                title={t('auth.otpVerifyBtn')}
+                onPress={() => void handleVerifyOtp()}
+                loading={loading}
+                icon={<Ionicons name="shield-checkmark-outline" size={18} color={COLORS.bg} />}
+              />
+
+              <View style={styles.secondaryLinksRow}>
+                {resendSeconds > 0 ? (
+                  <Text style={styles.countdownText}>
+                    {t('auth.otpResendIn', { seconds: resendSeconds })}
+                  </Text>
+                ) : (
+                  <Pressable onPress={() => void handleRequestOtp()} disabled={loading}>
+                    <Text style={styles.linkText}>{t('auth.otpResendBtn')}</Text>
+                  </Pressable>
+                )}
+
+                <Pressable
+                  onPress={() => {
+                    setError(null);
+                    setFirebaseConfirmation(null);
+                    setOtpDigits(['', '', '', '', '', '']);
+                    setMode('mobile');
+                  }}
+                >
+                  <Text style={styles.mutedLinkText}>{t('auth.otpChangeNumber')}</Text>
+                </Pressable>
+              </View>
+            </Animated.View>
+          ) : (
+            <Animated.View entering={FadeInDown.duration(280)} style={styles.authSheet}>
+              <Text style={styles.sheetTitle}>
+                {mode === 'email' ? t('auth.emailTitle') : t('auth.registerTitle')}
+              </Text>
+
+              {mode === 'register' ? (
+                <>
+                  <AppInput
+                    label={t('auth.fullNameLabel')}
+                    placeholder={t('auth.fullNamePlaceholder')}
+                    value={fullName}
+                    onChangeText={setFullName}
+                  />
+                  <AppInput
+                    label={t('auth.phoneOptionalLabel')}
+                    placeholder={t('auth.phoneOptionalPlaceholder')}
+                    keyboardType="phone-pad"
+                    value={phoneOptional}
+                    onChangeText={setPhoneOptional}
+                  />
+                </>
+              ) : null}
+
+              <AppInput
+                label={t('auth.emailLabel')}
+                placeholder={t('auth.emailPlaceholder')}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                value={email}
+                onChangeText={setEmail}
+              />
+
+              <AppInput
+                label={t('auth.passwordLabel')}
+                placeholder={t('auth.passwordPlaceholder')}
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+              />
+
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+              <AppButton
+                title={mode === 'email' ? t('auth.signInBtn') : t('auth.registerBtn')}
+                onPress={() => void handleEmailSubmit()}
+                loading={loading}
+              />
+
+              <Pressable
+                onPress={() => {
+                  setError(null);
+                  setMode(mode === 'email' ? 'register' : 'email');
+                }}
+                style={styles.centerLink}
+              >
+                <Text style={styles.linkText}>
+                  {mode === 'email'
+                    ? t('auth.switchToRegister')
+                    : t('auth.switchToLogin')}
+                </Text>
+              </Pressable>
             </Animated.View>
           )}
-
-          <Text style={styles.disclaimer}>
-            Illustrative passenger prototype exclusively for Mumbai–Ahmedabad High-Speed Rail (MAHSR).
-          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+
+      {/* Country Code Picker Modal */}
+      <Modal
+        visible={countryModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCountryModalOpen(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setCountryModalOpen(false)}
+        >
+          <View style={styles.modalSheet}>
+            <Text style={styles.modalTitle}>{t('auth.selectCountry')}</Text>
+            {COUNTRIES.map((item) => {
+              const selected = item.code === country.code;
+              return (
+                <Pressable
+                  key={item.code}
+                  onPress={() => {
+                    setCountry(item);
+                    setCountryModalOpen(false);
+                    setError(null);
+                  }}
+                  style={[styles.countryRow, selected && styles.countryRowActive]}
+                >
+                  <Text style={styles.countryFlag}>{item.flag}</Text>
+                  <Text style={styles.countryRowName}>{item.name}</Text>
+                  <Text style={styles.countryDial}>{item.dial}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  safe: {
+  root: {
     flex: 1,
     backgroundColor: COLORS.bg,
   },
@@ -260,36 +652,24 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: SPACING.xxxl,
-    gap: SPACING.xl,
-  },
-  heroWrap: {
-    height: 290,
-    position: 'relative',
-    justifyContent: 'flex-end',
-  },
-  heroImage: {
-    ...StyleSheet.absoluteFill,
-  },
-  heroGradient: {
-    ...StyleSheet.absoluteFill,
-  },
-  heroOverlay: {
+    flexGrow: 1,
     paddingHorizontal: SPACING.xl,
-    paddingBottom: SPACING.lg,
-    gap: SPACING.sm,
+  },
+  topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   corridorPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    backgroundColor: COLORS.bgSecondary,
+    gap: 7,
+    backgroundColor: 'rgba(9, 14, 22, 0.72)',
     borderWidth: 1,
     borderColor: COLORS.accentBorder,
     borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   corridorDot: {
     width: 6,
@@ -300,24 +680,58 @@ const styles = StyleSheet.create({
   corridorPillText: {
     ...TYPOGRAPHY.micro,
     color: COLORS.accent,
+    letterSpacing: 1,
+  },
+  backPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(9, 14, 22, 0.78)',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  backPillText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textPrimary,
+    fontWeight: '600',
+  },
+  spacer: {
+    flex: 1,
+    minHeight: 160,
+  },
+  bottomDeck: {
+    gap: SPACING.lg,
+  },
+  brandBlock: {
+    gap: 6,
   },
   heroTitle: {
-    ...TYPOGRAPHY.hero,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: 1.4,
     color: COLORS.textPrimary,
+  },
+  heroSubtitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.accent,
+    fontWeight: '600',
   },
   heroDesc: {
     ...TYPOGRAPHY.body,
     color: COLORS.textSecondary,
+    marginTop: 2,
   },
-  section: {
-    paddingHorizontal: SPACING.xl,
-    gap: SPACING.sm,
+  langSection: {
+    gap: SPACING.xs + 2,
   },
-  sectionLabel: {
-    ...TYPOGRAPHY.caption,
+  langLabel: {
+    ...TYPOGRAPHY.micro,
     color: COLORS.textSecondary,
     textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
   },
   langRow: {
     flexDirection: 'row',
@@ -325,17 +739,20 @@ const styles = StyleSheet.create({
   },
   langChip: {
     flex: 1,
-    backgroundColor: COLORS.card,
+    backgroundColor: 'rgba(20, 35, 51, 0.84)',
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
     paddingVertical: SPACING.sm + 2,
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 52,
     gap: 2,
   },
   langChipActive: {
     borderColor: COLORS.accent,
-    backgroundColor: COLORS.elevated,
+    backgroundColor: 'rgba(105, 214, 176, 0.16)',
   },
   langNative: {
     fontSize: 13,
@@ -350,38 +767,214 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   actionsWrap: {
-    paddingHorizontal: SPACING.xl,
     gap: SPACING.md,
   },
-  authSplitRow: {
+  guestButton: {
+    minHeight: 48,
+    borderRadius: RADII.md,
+    backgroundColor: 'rgba(20, 35, 51, 0.78)',
+    borderWidth: 1,
+    borderColor: COLORS.border,
     flexDirection: 'row',
-    gap: SPACING.md,
-  },
-  authCard: {
-    marginHorizontal: SPACING.xl,
-    gap: SPACING.md,
-  },
-  authHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.xl,
   },
-  authTitle: {
-    ...TYPOGRAPHY.h2,
+  guestButtonPressed: {
+    opacity: 0.85,
+  },
+  guestButtonText: {
+    ...TYPOGRAPHY.h3,
     color: COLORS.textPrimary,
-  },
-  linkText: {
-    ...TYPOGRAPHY.bodyMedium,
-    color: COLORS.accent,
-  },
-  errorText: {
-    ...TYPOGRAPHY.caption,
-    color: COLORS.error,
   },
   disclaimer: {
     ...TYPOGRAPHY.caption,
     color: COLORS.textMuted,
     textAlign: 'center',
-    paddingHorizontal: SPACING.xxl,
+    paddingHorizontal: SPACING.md,
+  },
+  authSheet: {
+    backgroundColor: 'rgba(14, 23, 36, 0.94)',
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.xl,
+    gap: SPACING.md,
+  },
+  sheetTitle: {
+    ...TYPOGRAPHY.h1,
+    color: COLORS.textPrimary,
+  },
+  sheetSubtitle: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+    marginTop: -6,
+  },
+  fieldLabel: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+    marginTop: 2,
+  },
+  countryPicker: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.bgSecondary,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.md,
+    minHeight: 48,
+  },
+  countryFlag: {
+    fontSize: 18,
+  },
+  countryName: {
+    flex: 1,
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.textPrimary,
+  },
+  countryDial: {
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.accent,
+    fontWeight: '700',
+  },
+  phoneInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.bgSecondary,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    minHeight: 52,
+    overflow: 'hidden',
+  },
+  dialBadge: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    borderRightWidth: 1,
+    borderRightColor: COLORS.border,
+    backgroundColor: COLORS.elevated,
+  },
+  dialBadgeText: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.accent,
+  },
+  phoneInput: {
+    flex: 1,
+    color: COLORS.textPrimary,
+    fontSize: 17,
+    fontWeight: '600',
+    paddingHorizontal: SPACING.md,
+    letterSpacing: 0.6,
+  },
+  otpRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  otpBox: {
+    flex: 1,
+    height: 54,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.bgSecondary,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    color: COLORS.textPrimary,
+    fontSize: 22,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  otpBoxFilled: {
+    borderColor: COLORS.accent,
+    backgroundColor: COLORS.elevated,
+  },
+  noticeBox: {
+    backgroundColor: COLORS.warningMuted,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 176, 65, 0.45)',
+    padding: SPACING.md,
+    gap: 4,
+  },
+  noticeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  noticeTitle: {
+    ...TYPOGRAPHY.h3,
+    color: COLORS.warning,
+  },
+  noticeBody: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textPrimary,
+    lineHeight: 18,
+  },
+  secondaryLinksRow: {
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: 4,
+  },
+  textLinkBtn: {
+    paddingVertical: 4,
+  },
+  centerLink: {
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  linkText: {
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.accent,
+  },
+  mutedLinkText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+  },
+  countdownText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textMuted,
+  },
+  errorText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.error,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    justifyContent: 'center',
+    padding: SPACING.xl,
+  },
+  modalSheet: {
+    backgroundColor: COLORS.bgSecondary,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  modalTitle: {
+    ...TYPOGRAPHY.h2,
+    color: COLORS.textPrimary,
+    marginBottom: SPACING.xs,
+  },
+  countryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.md,
+  },
+  countryRowActive: {
+    backgroundColor: COLORS.accentMuted,
+  },
+  countryRowName: {
+    flex: 1,
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.textPrimary,
   },
 });

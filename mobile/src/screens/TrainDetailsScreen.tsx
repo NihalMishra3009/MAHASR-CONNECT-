@@ -4,12 +4,17 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StatusBadge } from '../components/StatusBadge';
-import { formatCurrencyInr, formatDurationMinutes } from '../constants/stations';
+import {
+  formatCurrencyInr,
+  formatDurationMinutes,
+  getStationLocalizedName,
+} from '../constants/stations';
 import { RootStackParamList } from '../navigation/types';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { CoachClass } from '../types/models';
@@ -17,42 +22,24 @@ import { CoachClass } from '../types/models';
 type DetailsRoute = RouteProp<RootStackParamList, 'TrainDetails'>;
 type DetailsNav = NativeStackNavigationProp<RootStackParamList, 'TrainDetails'>;
 
-const CLASS_DETAILS: Array<{
-  key: CoachClass;
-  title: string;
-  layout: string;
-  perks: string;
-}> = [
-  {
-    key: 'STANDARD',
-    title: 'Standard Class',
-    layout: '3+2 Ergonomic Seating',
-    perks: 'Power outlets, overhead luggage rack, high-speed Wi-Fi',
-  },
-  {
-    key: 'EXECUTIVE',
-    title: 'Executive Class',
-    layout: '2+2 Wide Recline',
-    perks: 'Extra legroom, priority boarding, rotating seats & meal service',
-  },
-  {
-    key: 'BUSINESS',
-    title: 'Gran / Business Class',
-    layout: '2+1 Private Suite',
-    perks: '180° shell recline, lounge access at BKC/Sabarmati, curated dining',
-  },
-];
+const CLASS_KEYS: CoachClass[] = ['STANDARD', 'EXECUTIVE', 'BUSINESS'];
 
 export const TrainDetailsScreen: React.FC = () => {
+  const { t } = useTranslation();
   const route = useRoute<DetailsRoute>();
   const navigation = useNavigation<DetailsNav>();
   const { train, passengers } = route.params;
 
   const [selectedClass, setSelectedClass] = useState<CoachClass>('STANDARD');
+  const originDisplay = getStationLocalizedName(t, train.origin.code, train.origin.name);
+  const destDisplay = getStationLocalizedName(t, train.destination.code, train.destination.name);
+  const serviceBadgeLabel = t(`serviceTypes.${train.serviceType}`, {
+    defaultValue: train.serviceType.replace('_', ' '),
+  });
 
   return (
     <ScreenContainer
-      title={`Train ${train.trainNumber}`}
+      title={`${t('home.trainPrefix', { number: train.trainNumber })}`}
       subtitle={train.trainName}
       onBack={() => navigation.goBack()}
     >
@@ -68,40 +55,48 @@ export const TrainDetailsScreen: React.FC = () => {
           style={styles.heroGrad}
         />
         <View style={styles.heroBody}>
-          <StatusBadge label={`${train.maxSpeedKmh} KM/H • ${train.serviceType.replace('_', ' ')}`} />
+          <StatusBadge label={`${train.maxSpeedKmh} ${t('common.kmh')} • ${serviceBadgeLabel}`} />
           <Text style={styles.heroRoute}>
-            {train.origin.name} → {train.destination.name}
+            {originDisplay} → {destDisplay}
           </Text>
           <Text style={styles.heroMeta}>
             {train.origin.departureTime} – {train.destination.arrivalTime} •{' '}
-            {formatDurationMinutes(train.durationMinutes)} • {train.distanceKm} km
+            {formatDurationMinutes(train.durationMinutes, t)} • {train.distanceKm} {t('common.km')}
           </Text>
         </View>
       </View>
 
       {/* Class Selection */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Select Coach Class</Text>
-        {CLASS_DETAILS.map((cls) => {
-          const info = train.classes[cls.key];
-          const active = selectedClass === cls.key;
+        <Text style={styles.sectionTitle}>{t('trainDetails.selectClass')}</Text>
+        {CLASS_KEYS.map((clsKey) => {
+          const info = train.classes[clsKey];
+          const active = selectedClass === clsKey;
           return (
             <Pressable
-              key={cls.key}
-              onPress={() => setSelectedClass(cls.key)}
+              key={clsKey}
+              onPress={() => setSelectedClass(clsKey)}
               style={[styles.classCard, active && styles.classCardActive]}
             >
               <View style={styles.classTop}>
-                <View>
-                  <Text style={styles.classTitle}>{cls.title}</Text>
-                  <Text style={styles.classLayout}>{cls.layout}</Text>
+                <View style={{ flex: 1, paddingRight: SPACING.sm }}>
+                  <Text style={styles.classTitle}>
+                    {t(`trainDetails.classes.${clsKey}.title`)}
+                  </Text>
+                  <Text style={styles.classLayout}>
+                    {t(`trainDetails.classes.${clsKey}.layout`)}
+                  </Text>
                 </View>
                 <View style={styles.rightAlign}>
                   <Text style={styles.classPrice}>{formatCurrencyInr(info.fareInr)}</Text>
-                  <Text style={styles.classSeats}>{info.availableSeats} seats left</Text>
+                  <Text style={styles.classSeats}>
+                    {t('trainDetails.seatsLeft', { count: info.availableSeats })}
+                  </Text>
                 </View>
               </View>
-              <Text style={styles.classPerks}>{cls.perks}</Text>
+              <Text style={styles.classPerks}>
+                {t(`trainDetails.classes.${clsKey}.perks`)}
+              </Text>
             </Pressable>
           );
         })}
@@ -109,11 +104,12 @@ export const TrainDetailsScreen: React.FC = () => {
 
       {/* Stop-by-stop Timetable */}
       <AppCard>
-        <Text style={styles.sectionTitle}>Stop-by-Stop Corridor Timetable</Text>
+        <Text style={styles.sectionTitle}>{t('trainDetails.timetableTitle')}</Text>
         <View style={styles.timeline}>
           {train.stops.map((stop, idx) => {
             const isFirst = idx === 0;
             const isLast = idx === train.stops.length - 1;
+            const stopDisplay = getStationLocalizedName(t, stop.code, stop.name);
             return (
               <View key={stop.code} style={styles.stopRow}>
                 <View style={styles.railCol}>
@@ -128,19 +124,21 @@ export const TrainDetailsScreen: React.FC = () => {
                 <View style={styles.stopInfo}>
                   <View style={styles.stopHeader}>
                     <Text style={styles.stopName}>
-                      {stop.name} ({stop.code})
+                      {stopDisplay} ({stop.code})
                     </Text>
                     <Text style={styles.stopTime}>
                       {isFirst
-                        ? `Dep ${stop.departureTime}`
+                        ? `${t('common.dep')} ${stop.departureTime}`
                         : isLast
-                        ? `Arr ${stop.arrivalTime}`
+                        ? `${t('common.arr')} ${stop.arrivalTime}`
                         : `${stop.arrivalTime} – ${stop.departureTime}`}
                     </Text>
                   </View>
                   <Text style={styles.stopSub}>
-                    Platform {stop.platform}
-                    {stop.haltMinutes > 0 ? ` • ${stop.haltMinutes} min halt` : ' • Terminus'}
+                    {t('common.platform')} {stop.platform}
+                    {stop.haltMinutes > 0
+                      ? ` • ${t('trainDetails.haltMin', { count: stop.haltMinutes })}`
+                      : ` • ${t('trainDetails.terminus')}`}
                   </Text>
                 </View>
               </View>
@@ -149,10 +147,12 @@ export const TrainDetailsScreen: React.FC = () => {
         </View>
       </AppCard>
 
-      <Text style={styles.disclaimer}>{train.disclaimer}</Text>
+      <Text style={styles.disclaimer}>{t('searchResults.disclaimer')}</Text>
 
       <AppButton
-        title={`Select Seats (${selectedClass})`}
+        title={t('trainDetails.selectSeatsBtn', {
+          class: t(`trainDetails.classes.${selectedClass}.title`),
+        })}
         onPress={() =>
           navigation.navigate('CoachSeatSelection', {
             train,

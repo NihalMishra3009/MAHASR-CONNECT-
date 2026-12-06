@@ -3,6 +3,7 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -15,9 +16,9 @@ import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StatusBadge } from '../components/StatusBadge';
 import {
+  getLocalizedJourneyStateMeta,
   isLiveJourneyAllowed,
   JOURNEY_STAGES,
-  JOURNEY_STATE_META,
 } from '../constants/journeyStates';
 import { useApp } from '../context/AppContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
@@ -29,6 +30,7 @@ type JourneyNav = CompositeNavigationProp<
 >;
 
 export const LiveJourneyScreen: React.FC = () => {
+  const { t } = useTranslation();
   const navigation = useNavigation<JourneyNav>();
   const { activeBooking, simulationBySchedule, refreshSimulation } = useApp();
 
@@ -56,14 +58,18 @@ export const LiveJourneyScreen: React.FC = () => {
 
   if (!activeBooking) {
     return (
-      <ScreenContainer title="Live Journey Mode" subtitle="Real-Time Telemetry">
+      <ScreenContainer
+        title={t('liveJourney.title')}
+        subtitle={t('liveJourney.telemetrySub')}
+      >
         <AppCard style={styles.lockCard}>
           <Ionicons name="train-outline" size={44} color={COLORS.textMuted} />
-          <Text style={styles.lockTitle}>No Active Booking</Text>
-          <Text style={styles.lockBody}>
-            Book a bullet train on the Mumbai–Ahmedabad corridor and board your train to activate Live Journey Mode.
-          </Text>
-          <AppButton title="Plan a Journey" onPress={() => navigation.navigate('HomeTab')} />
+          <Text style={styles.lockTitle}>{t('liveJourney.noBookingTitle')}</Text>
+          <Text style={styles.lockBody}>{t('liveJourney.noBookingBody')}</Text>
+          <AppButton
+            title={t('liveJourney.planJourneyBtn')}
+            onPress={() => navigation.navigate('HomeTab')}
+          />
         </AppCard>
       </ScreenContainer>
     );
@@ -72,30 +78,37 @@ export const LiveJourneyScreen: React.FC = () => {
   const allowed = isLiveJourneyAllowed(activeBooking.journeyState);
 
   if (!allowed) {
-    const meta = JOURNEY_STATE_META[activeBooking.journeyState];
+    const meta = getLocalizedJourneyStateMeta(activeBooking.journeyState, t);
     return (
       <ScreenContainer
-        title="Live Journey Mode"
-        subtitle={`Train ${activeBooking.trainNumber} • ${activeBooking.origin.code} → ${activeBooking.destination.code}`}
+        title={t('liveJourney.title')}
+        subtitle={`${t('home.trainPrefix', { number: activeBooking.trainNumber })} • ${activeBooking.origin.code} → ${activeBooking.destination.code}`}
       >
         <AppCard highlighted style={styles.lockCard}>
           <View style={styles.lockIconCircle}>
             <Ionicons name="lock-closed" size={28} color={COLORS.warning} />
           </View>
-          <StatusBadge label={`STATUS: ${meta.label}`} color={meta.color} backgroundColor={meta.bg} />
-          <Text style={styles.lockTitle}>Board Train to Activate Journey Mode</Text>
+          <StatusBadge
+            label={t('liveJourney.statusBadge', { label: meta.label })}
+            color={meta.color}
+            backgroundColor={meta.bg}
+          />
+          <Text style={styles.lockTitle}>{t('liveJourney.lockedTitle')}</Text>
           <Text style={styles.lockBody}>
-            Live onboard telemetry activates automatically as soon as the gate operator scans your digital QR ticket at Platform {activeBooking.assignedPlatform} ({activeBooking.boardingGate}).
+            {t('liveJourney.lockedBody', {
+              platform: activeBooking.assignedPlatform,
+              gate: activeBooking.boardingGate,
+            })}
           </Text>
           <AppButton
-            title="Show Digital QR Ticket"
+            title={t('liveJourney.showQrBtn')}
             onPress={() =>
               navigation.navigate('QrTicket', { bookingId: activeBooking.id })
             }
             icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
           />
           <AppButton
-            title="Platform & Gate Status"
+            title={t('liveJourney.platformStatusBtn')}
             variant="secondary"
             onPress={() =>
               navigation.navigate('PlatformBoarding', { bookingId: activeBooking.id })
@@ -113,8 +126,8 @@ export const LiveJourneyScreen: React.FC = () => {
 
   return (
     <ScreenContainer
-      title="Live Journey Mode"
-      subtitle={`Train ${activeBooking.trainNumber} • ${activeBooking.trainName}`}
+      title={t('liveJourney.title')}
+      subtitle={`${t('home.trainPrefix', { number: activeBooking.trainNumber })} • ${activeBooking.trainName}`}
     >
       {/* Primary Live Telemetry Card */}
       <AppCard elevated highlighted style={styles.telemetryCard}>
@@ -122,15 +135,19 @@ export const LiveJourneyScreen: React.FC = () => {
           <StatusBadge
             label={
               activeBooking.journeyState === 'COMPLETED'
-                ? 'ARRIVED AT DESTINATION'
+                ? t('liveJourney.arrivedBadge')
                 : sim?.phase === 'APPROACHING'
-                ? 'APPROACHING DESTINATION'
-                : 'ONBOARD • LIVE'
+                ? t('liveJourney.approachingBadge')
+                : t('liveJourney.onboardBadge')
             }
             pulse={activeBooking.journeyState !== 'COMPLETED'}
           />
           <StatusBadge
-            label={isDelayed ? `+${sim?.delayMinutes}m DELAY` : 'ON TIME'}
+            label={
+              isDelayed
+                ? t('liveJourney.delayBadge', { mins: sim?.delayMinutes })
+                : t('liveJourney.onTimeBadge')
+            }
             color={isDelayed ? COLORS.warning : COLORS.accent}
             backgroundColor={isDelayed ? COLORS.warningMuted : COLORS.accentMuted}
           />
@@ -139,15 +156,17 @@ export const LiveJourneyScreen: React.FC = () => {
         <View style={styles.speedRow}>
           <View>
             <Text style={styles.speedValue}>{sim?.currentSpeedKmh ?? 0}</Text>
-            <Text style={styles.speedUnit}>km/h LIVE SPEED</Text>
+            <Text style={styles.speedUnit}>{t('liveJourney.speedUnit')}</Text>
           </View>
           <View style={styles.rightAlign}>
             <Text style={styles.etaValue}>
               {activeBooking.journeyState === 'COMPLETED'
-                ? 'Arrived'
-                : `${Math.max(1, Math.round(sim?.etaDestinationMin ?? 0))} min`}
+                ? t('liveJourney.arrivedText')
+                : `${Math.max(1, Math.round(sim?.etaDestinationMin ?? 0))} ${t('common.min')}`}
             </Text>
-            <Text style={styles.speedUnit}>EST. ARRIVAL ({activeBooking.destination.code})</Text>
+            <Text style={styles.speedUnit}>
+              {t('liveJourney.etaUnit', { code: activeBooking.destination.code })}
+            </Text>
           </View>
         </View>
 
@@ -156,7 +175,7 @@ export const LiveJourneyScreen: React.FC = () => {
           <View style={styles.trackLabels}>
             <Text style={styles.trackEndpoint}>{activeBooking.origin.code}</Text>
             <Text style={styles.trackMid}>
-              {sim?.currentKm.toFixed(1) ?? '0.0'} km • {progressPct}%
+              {sim?.currentKm.toFixed(1) ?? '0.0'} {t('common.km')} • {progressPct}%
             </Text>
             <Text style={styles.trackEndpoint}>{activeBooking.destination.code}</Text>
           </View>
@@ -172,40 +191,45 @@ export const LiveJourneyScreen: React.FC = () => {
         {/* Next Station & Seat Info */}
         <View style={styles.metricsGrid}>
           <View style={styles.metricBox}>
-            <Text style={styles.metricLabel}>CURRENT POSITION</Text>
+            <Text style={styles.metricLabel}>{t('liveJourney.currentPosition')}</Text>
             <Text style={styles.metricVal}>{sim?.currentStationCode ?? activeBooking.origin.code}</Text>
           </View>
           <View style={styles.metricBox}>
-            <Text style={styles.metricLabel}>NEXT STATION</Text>
+            <Text style={styles.metricLabel}>{t('liveJourney.nextStation')}</Text>
             <Text style={styles.metricValAccent}>
-              {sim?.nextStationCode ?? activeBooking.destination.code} ({Math.round(sim?.etaNextStationMin ?? 0)}m)
+              {sim?.nextStationCode ?? activeBooking.destination.code} (
+              {Math.round(sim?.etaNextStationMin ?? 0)}
+              {t('common.minShort')})
             </Text>
           </View>
           <View style={styles.metricBox}>
-            <Text style={styles.metricLabel}>COACH & SEAT</Text>
+            <Text style={styles.metricLabel}>{t('liveJourney.coachSeat')}</Text>
             <Text style={styles.metricVal}>
-              {firstPax ? `${firstPax.coachCode} • ${firstPax.seatNumber}` : 'Assigned'}
+              {firstPax ? `${firstPax.coachCode} • ${firstPax.seatNumber}` : t('liveJourney.assigned')}
             </Text>
           </View>
           <View style={styles.metricBox}>
-            <Text style={styles.metricLabel}>SIM CLOCK</Text>
-            <Text style={styles.metricVal}>{sim?.speedMultiplier ?? 120}× Accelerated</Text>
+            <Text style={styles.metricLabel}>{t('liveJourney.simClock')}</Text>
+            <Text style={styles.metricVal}>
+              {t('liveJourney.accelerated', { mult: sim?.speedMultiplier ?? 120 })}
+            </Text>
           </View>
         </View>
       </AppCard>
 
       {/* Journey Lifecycle Stepper */}
       <AppCard>
-        <Text style={styles.cardHeading}>Journey Lifecycle</Text>
+        <Text style={styles.cardHeading}>{t('liveJourney.lifecycleTitle')}</Text>
         <View style={styles.stageRow}>
           {JOURNEY_STAGES.map((st, idx) => {
             const curIdx = JOURNEY_STAGES.findIndex((s) => s.key === activeBooking.journeyState);
             const active = idx <= curIdx;
+            const localStage = getLocalizedJourneyStateMeta(st.key, t);
             return (
               <View key={st.key} style={styles.stageItem}>
                 <View style={[styles.stageDot, active && styles.stageDotActive]} />
                 <Text style={[styles.stageLabel, active && styles.stageLabelActive]}>
-                  {st.shortLabel}
+                  {localStage.shortLabel}
                 </Text>
               </View>
             );

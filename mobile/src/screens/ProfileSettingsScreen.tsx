@@ -3,29 +3,25 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StatusBadge } from '../components/StatusBadge';
 import { useApp } from '../context/AppContext';
+import { LANGUAGE_META } from '../i18n';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
-import { AccessibilityPrefs, LanguageCode, NotificationPrefs } from '../types/models';
+import { AccessibilityPrefs, NotificationPrefs } from '../types/models';
 
 type ProfileNav = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'ProfileTab'>,
   NativeStackNavigationProp<RootStackParamList>
 >;
 
-const LANG_OPTIONS: Array<{ code: LanguageCode; label: string }> = [
-  { code: 'en', label: 'English' },
-  { code: 'hi', label: 'हिन्दी' },
-  { code: 'gu', label: 'ગુજરાતી' },
-  { code: 'mr', label: 'मराठी' },
-];
-
 export const ProfileSettingsScreen: React.FC = () => {
+  const { t } = useTranslation();
   const navigation = useNavigation<ProfileNav>();
   const { user, language, setLanguage, updatePreferences, signOut, unreadCount } = useApp();
   const [saving, setSaving] = useState(false);
@@ -35,7 +31,7 @@ export const ProfileSettingsScreen: React.FC = () => {
     try {
       await updatePreferences({ notificationPrefs: { [key]: val } });
     } catch (e) {
-      Alert.alert('Save Failed', (e as Error).message);
+      Alert.alert(t('profile.saveFailed'), (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -46,44 +42,49 @@ export const ProfileSettingsScreen: React.FC = () => {
     try {
       await updatePreferences({ accessibilityPrefs: { [key]: val } });
     } catch (e) {
-      Alert.alert('Save Failed', (e as Error).message);
+      Alert.alert(t('profile.saveFailed'), (e as Error).message);
     } finally {
       setSaving(false);
     }
   };
 
+  const identityName =
+    user?.isGuest || !user?.fullName ? t('common.passenger') : user.fullName;
+  const identitySub =
+    user?.phone ||
+    user?.email ||
+    (user?.isGuest ? t('profile.guestSession') : t('profile.mahsrPassenger'));
+
   return (
     <ScreenContainer
-      title="Profile & Settings"
-      subtitle="Passenger Preferences & Support"
+      title={t('profile.title')}
+      subtitle={t('profile.subtitle')}
     >
       {/* Profile Identity */}
       <AppCard highlighted>
         <View style={styles.profileRow}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
-              {(user?.fullName || 'P').charAt(0).toUpperCase()}
+              {identityName.charAt(0).toUpperCase()}
             </Text>
           </View>
           <View style={styles.flex}>
-            <Text style={styles.name}>{user?.fullName || 'Passenger'}</Text>
-            <Text style={styles.email}>
-              {user?.email || (user?.isGuest ? 'Guest Corridor Session' : 'MAHSR Passenger')}
-            </Text>
+            <Text style={styles.name}>{identityName}</Text>
+            <Text style={styles.email}>{identitySub}</Text>
           </View>
-          <StatusBadge label={user?.isGuest ? 'GUEST' : 'VERIFIED'} />
+          <StatusBadge label={user?.isGuest ? t('common.guest') : t('common.verified')} />
         </View>
 
         <View style={styles.quickLinks}>
           <AppButton
-            title="My Tickets"
+            title={t('profile.myTicketsBtn')}
             variant="secondary"
             compact
             style={styles.flex}
             onPress={() => navigation.navigate('TicketsTab')}
           />
           <AppButton
-            title={`Alerts (${unreadCount})`}
+            title={t('profile.alertsBtn', { count: unreadCount })}
             variant="ghost"
             compact
             style={styles.flex}
@@ -94,9 +95,9 @@ export const ProfileSettingsScreen: React.FC = () => {
 
       {/* Language Preference */}
       <AppCard>
-        <Text style={styles.cardHeading}>Language Preference</Text>
+        <Text style={styles.cardHeading}>{t('profile.languageHeading')}</Text>
         <View style={styles.langRow}>
-          {LANG_OPTIONS.map((l) => {
+          {LANGUAGE_META.map((l) => {
             const active = language === l.code;
             return (
               <Pressable
@@ -104,7 +105,9 @@ export const ProfileSettingsScreen: React.FC = () => {
                 onPress={() => void setLanguage(l.code)}
                 style={[styles.langChip, active && styles.langChipActive]}
               >
-                <Text style={[styles.langText, active && styles.langTextActive]}>{l.label}</Text>
+                <Text style={[styles.langText, active && styles.langTextActive]}>
+                  {l.nativeLabel}
+                </Text>
               </Pressable>
             );
           })}
@@ -113,14 +116,14 @@ export const ProfileSettingsScreen: React.FC = () => {
 
       {/* Notification Preferences */}
       <AppCard>
-        <Text style={styles.cardHeading}>Notification Preferences</Text>
+        <Text style={styles.cardHeading}>{t('profile.notifHeading')}</Text>
         {(
           [
-            { key: 'departureReminder', label: 'Train Departure Reminders' },
-            { key: 'boardingAlerts', label: 'Boarding Gate Open Alerts' },
-            { key: 'platformChanges', label: 'Platform Change Alerts' },
-            { key: 'delayAlerts', label: 'Delay & ETA Updates' },
-            { key: 'arrivalAlerts', label: 'Destination Approaching & Arrival' },
+            { key: 'departureReminder', label: t('profile.notifOptions.departureReminder') },
+            { key: 'boardingAlerts', label: t('profile.notifOptions.boardingAlerts') },
+            { key: 'platformChanges', label: t('profile.notifOptions.platformChanges') },
+            { key: 'delayAlerts', label: t('profile.notifOptions.delayAlerts') },
+            { key: 'arrivalAlerts', label: t('profile.notifOptions.arrivalAlerts') },
           ] as Array<{ key: keyof NotificationPrefs; label: string }>
         ).map((item) => (
           <View key={item.key} style={styles.switchRow}>
@@ -138,13 +141,13 @@ export const ProfileSettingsScreen: React.FC = () => {
 
       {/* Accessibility Preferences */}
       <AppCard>
-        <Text style={styles.cardHeading}>Accessibility Preferences</Text>
+        <Text style={styles.cardHeading}>{t('profile.accessHeading')}</Text>
         {(
           [
-            { key: 'wheelchairAssistance', label: 'Default Wheelchair Assistance' },
-            { key: 'stepFreeRouteOnly', label: 'Step-Free Lift Routes Only' },
-            { key: 'visualHighContrast', label: 'High Contrast Wayfinding Labels' },
-            { key: 'audioGuidance', label: 'Audio Boarding Announcements' },
+            { key: 'wheelchairAssistance', label: t('profile.accessOptions.wheelchairAssistance') },
+            { key: 'stepFreeRouteOnly', label: t('profile.accessOptions.stepFreeRouteOnly') },
+            { key: 'visualHighContrast', label: t('profile.accessOptions.visualHighContrast') },
+            { key: 'audioGuidance', label: t('profile.accessOptions.audioGuidance') },
           ] as Array<{ key: keyof AccessibilityPrefs; label: string }>
         ).map((item) => (
           <View key={item.key} style={styles.switchRow}>
@@ -164,35 +167,29 @@ export const ProfileSettingsScreen: React.FC = () => {
       <AppCard>
         <Pressable
           onPress={() =>
-            Alert.alert(
-              'MAHSR Passenger Assistance',
-              'For station wheelchair escorts, lost baggage, or platform guidance along the 12-station Mumbai–Ahmedabad corridor, tap "Request Assistance" in Station Navigation or contact Station Control Desk.'
-            )
+            Alert.alert(t('profile.helpTitle'), t('profile.helpBody'))
           }
           style={styles.menuRow}
         >
           <Ionicons name="help-buoy-outline" size={20} color={COLORS.accent} />
-          <Text style={styles.menuLabel}>Help & Station Assistance</Text>
+          <Text style={styles.menuLabel}>{t('profile.helpAssistance')}</Text>
           <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
         </Pressable>
 
         <Pressable
           onPress={() =>
-            Alert.alert(
-              'About MAHSR Connect',
-              'MAHSR Connect v1.0.0\nNavUtkarsh × Leo Hackathon 2026\n\nExclusive digital passenger platform for the Mumbai–Ahmedabad High-Speed Rail corridor. All timetables, fares, and station maps shown are illustrative demonstration prototypes.'
-            )
+            Alert.alert(t('profile.aboutTitle'), t('profile.aboutBody'))
           }
           style={[styles.menuRow, styles.menuLast]}
         >
           <Ionicons name="information-circle-outline" size={20} color={COLORS.info} />
-          <Text style={styles.menuLabel}>About MAHSR Connect</Text>
+          <Text style={styles.menuLabel}>{t('profile.aboutApp')}</Text>
           <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
         </Pressable>
       </AppCard>
 
       <AppButton
-        title="Sign Out"
+        title={t('profile.signOutBtn')}
         variant="danger"
         onPress={() => void signOut()}
         icon={<Ionicons name="log-out-outline" size={18} color={COLORS.error} />}

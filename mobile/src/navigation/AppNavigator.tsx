@@ -9,7 +9,9 @@ import {
 import { createNativeStackNavigator, NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { InAppAlertBanner } from '../components/InAppAlertBanner';
 import { useApp } from '../context/AppContext';
 import { BookingConfirmationScreen } from '../screens/BookingConfirmationScreen';
@@ -44,6 +46,10 @@ const MahsrDarkTheme = {
 };
 
 const MainTabsNavigator: React.FC = () => {
+  const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -51,8 +57,8 @@ const MainTabsNavigator: React.FC = () => {
         tabBarStyle: {
           backgroundColor: COLORS.bgSecondary,
           borderTopColor: COLORS.border,
-          height: 64,
-          paddingBottom: 8,
+          height: 58 + bottomPad,
+          paddingBottom: bottomPad,
           paddingTop: 6,
         },
         tabBarActiveTintColor: COLORS.accent,
@@ -72,11 +78,11 @@ const MainTabsNavigator: React.FC = () => {
         },
       })}
     >
-      <Tab.Screen name="HomeTab" component={HomePlannerScreen} options={{ title: 'Plan' }} />
-      <Tab.Screen name="TicketsTab" component={MyTicketsScreen} options={{ title: 'Tickets' }} />
-      <Tab.Screen name="StationTab" component={StationNavigationScreen} options={{ title: 'Station' }} />
-      <Tab.Screen name="JourneyTab" component={LiveJourneyScreen} options={{ title: 'Live' }} />
-      <Tab.Screen name="ProfileTab" component={ProfileSettingsScreen} options={{ title: 'Profile' }} />
+      <Tab.Screen name="HomeTab" component={HomePlannerScreen} options={{ title: t('tabs.plan') }} />
+      <Tab.Screen name="TicketsTab" component={MyTicketsScreen} options={{ title: t('tabs.tickets') }} />
+      <Tab.Screen name="StationTab" component={StationNavigationScreen} options={{ title: t('tabs.station') }} />
+      <Tab.Screen name="JourneyTab" component={LiveJourneyScreen} options={{ title: t('tabs.live') }} />
+      <Tab.Screen name="ProfileTab" component={ProfileSettingsScreen} options={{ title: t('tabs.profile') }} />
     </Tab.Navigator>
   );
 };

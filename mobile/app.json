@@ -13,7 +13,13 @@
     },
     "android": {
       "package": "com.mahsrconnect.passenger",
-      "versionCode": 1,
+      "googleServicesFile": "./google-services.json",
+      "versionCode": 2,
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.VIBRATE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#090E16",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -46,7 +52,10 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      "expo-secure-store",
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth"
     ]
   }
 }

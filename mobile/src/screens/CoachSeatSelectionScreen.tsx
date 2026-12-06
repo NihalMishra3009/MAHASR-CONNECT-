@@ -3,6 +3,7 @@ import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Pressable,
@@ -33,6 +34,7 @@ interface PassengerFormItem {
 }
 
 export const CoachSeatSelectionScreen: React.FC = () => {
+  const { t } = useTranslation();
   const route = useRoute<SeatRoute>();
   const navigation = useNavigation<SeatNav>();
   const { train, passengers: passengerCount, initialClass = 'STANDARD' } = route.params;
@@ -144,23 +146,23 @@ export const CoachSeatSelectionScreen: React.FC = () => {
   const handleConfirmBooking = async () => {
     setError(null);
     if (selectedSeatIds.length !== passengerCount) {
-      setError(`Please select ${passengerCount} seat(s) to continue.`);
+      setError(t('seatSelection.errors.selectSeats', { count: passengerCount }));
       return;
     }
 
     for (let i = 0; i < paxForms.length; i++) {
       const p = paxForms[i];
       if (p.fullName.trim().length < 2) {
-        setError(`Enter full name for Passenger ${i + 1}.`);
+        setError(t('seatSelection.errors.enterName', { num: i + 1 }));
         return;
       }
       const ageNum = parseInt(p.age, 10);
       if (Number.isNaN(ageNum) || ageNum < 1 || ageNum > 120) {
-        setError(`Enter a valid age (1–120) for Passenger ${i + 1}.`);
+        setError(t('seatSelection.errors.invalidAge', { num: i + 1 }));
         return;
       }
       if (!/^\d{4}$/.test(p.idLast4)) {
-        setError(`Enter 4 digits for ID verification of Passenger ${i + 1}.`);
+        setError(t('seatSelection.errors.invalidId', { num: i + 1 }));
         return;
       }
     }
@@ -213,14 +215,18 @@ export const CoachSeatSelectionScreen: React.FC = () => {
 
   return (
     <ScreenContainer
-      title="Coach & Seat Selection"
-      subtitle={`${train.origin.code} → ${train.destination.code} • Select ${passengerCount} seat(s)`}
+      title={t('seatSelection.title')}
+      subtitle={t('seatSelection.subtitle', {
+        from: train.origin.code,
+        to: train.destination.code,
+        count: passengerCount,
+      })}
       onBack={() => navigation.goBack()}
     >
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={COLORS.accent} />
-          <Text style={styles.mutedText}>Loading live coach availability…</Text>
+          <Text style={styles.mutedText}>{t('seatSelection.loadingSeats')}</Text>
         </View>
       ) : (
         <>
@@ -245,8 +251,12 @@ export const CoachSeatSelectionScreen: React.FC = () => {
                   <Text style={[styles.coachCode, active && styles.coachCodeActive]}>
                     {c.coachCode}
                   </Text>
-                  <Text style={styles.coachClass}>{c.coachClass.slice(0, 4)}</Text>
-                  <Text style={styles.coachAvail}>{availCount} free</Text>
+                  <Text style={styles.coachClass}>
+                    {t(`trainDetails.classes.${c.coachClass}.short`)}
+                  </Text>
+                  <Text style={styles.coachAvail}>
+                    {t('seatSelection.freeCount', { count: availCount })}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -256,19 +266,19 @@ export const CoachSeatSelectionScreen: React.FC = () => {
           <View style={styles.legendRow}>
             <View style={styles.legendItem}>
               <View style={[styles.legendSwatch, styles.seatAvailable]} />
-              <Text style={styles.legendText}>Available</Text>
+              <Text style={styles.legendText}>{t('seatSelection.available')}</Text>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendSwatch, styles.seatSelected]} />
-              <Text style={styles.legendText}>Selected</Text>
+              <Text style={styles.legendText}>{t('seatSelection.selected')}</Text>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendSwatch, styles.seatOccupied]} />
-              <Text style={styles.legendText}>Occupied</Text>
+              <Text style={styles.legendText}>{t('seatSelection.occupied')}</Text>
             </View>
             <View style={styles.legendItem}>
               <Ionicons name="accessibility" size={14} color={COLORS.info} />
-              <Text style={styles.legendText}>Accessible</Text>
+              <Text style={styles.legendText}>{t('seatSelection.accessible')}</Text>
             </View>
           </View>
 
@@ -278,8 +288,12 @@ export const CoachSeatSelectionScreen: React.FC = () => {
               <View style={styles.coachNose}>
                 <Ionicons name="arrow-up" size={14} color={COLORS.accent} />
                 <Text style={styles.coachNoseText}>
-                  COACH {activeCoach.coachCode} • {activeCoach.coachClass} ({activeCoach.layoutType}) •{' '}
-                  {formatCurrencyInr(train.classes[activeCoach.coachClass].fareInr)}/seat
+                  {t('seatSelection.coachHeader', {
+                    code: activeCoach.coachCode,
+                    className: t(`trainDetails.classes.${activeCoach.coachClass}.title`),
+                    layout: activeCoach.layoutType,
+                    fare: formatCurrencyInr(train.classes[activeCoach.coachClass].fareInr),
+                  })}
                 </Text>
               </View>
 
@@ -337,24 +351,29 @@ export const CoachSeatSelectionScreen: React.FC = () => {
 
           {/* Passenger Forms */}
           <View style={styles.formsSection}>
-            <Text style={styles.sectionTitle}>Passenger Details</Text>
+            <Text style={styles.sectionTitle}>{t('seatSelection.passengerDetails')}</Text>
             {paxForms.map((pax, idx) => {
               const assignedId = selectedSeatIds[idx];
               const assigned = assignedId ? seatLookup.get(assignedId) : undefined;
               return (
                 <AppCard key={idx} style={styles.paxCard}>
                   <View style={styles.paxCardHeader}>
-                    <Text style={styles.paxCardTitle}>Passenger {idx + 1}</Text>
+                    <Text style={styles.paxCardTitle}>
+                      {t('seatSelection.passengerNum', { num: idx + 1 })}
+                    </Text>
                     <Text style={styles.assignedSeatPill}>
                       {assigned
-                        ? `${assigned.coach.coachCode} • Seat ${assigned.seat.seatNumber}`
-                        : 'Select seat above'}
+                        ? t('seatSelection.coachSeatLabel', {
+                            coach: assigned.coach.coachCode,
+                            seat: assigned.seat.seatNumber,
+                          })
+                        : t('seatSelection.selectSeatAbove')}
                     </Text>
                   </View>
 
                   <AppInput
-                    label="Full Name"
-                    placeholder="Full name as on Govt ID"
+                    label={t('seatSelection.fullNameLabel')}
+                    placeholder={t('seatSelection.fullNamePlaceholder')}
                     value={pax.fullName}
                     onChangeText={(text) =>
                       setPaxForms((prev) =>
@@ -365,7 +384,7 @@ export const CoachSeatSelectionScreen: React.FC = () => {
 
                   <View style={styles.twoCol}>
                     <AppInput
-                      label="Age"
+                      label={t('seatSelection.ageLabel')}
                       keyboardType="number-pad"
                       maxLength={3}
                       value={pax.age}
@@ -377,7 +396,7 @@ export const CoachSeatSelectionScreen: React.FC = () => {
                       }
                     />
                     <AppInput
-                      label="ID Last 4 Digits"
+                      label={t('seatSelection.idLast4Label')}
                       keyboardType="number-pad"
                       maxLength={4}
                       value={pax.idLast4}
@@ -410,7 +429,7 @@ export const CoachSeatSelectionScreen: React.FC = () => {
                             pax.gender === g && styles.genderTextActive,
                           ]}
                         >
-                          {g}
+                          {t(`seatSelection.gender.${g}`)}
                         </Text>
                       </Pressable>
                     ))}
@@ -422,24 +441,26 @@ export const CoachSeatSelectionScreen: React.FC = () => {
 
           {/* Fare Breakdown */}
           <AppCard elevated style={styles.fareCard}>
-            <Text style={styles.sectionTitle}>Illustrative Fare Summary</Text>
+            <Text style={styles.sectionTitle}>{t('seatSelection.fareSummaryTitle')}</Text>
             <View style={styles.fareLine}>
               <Text style={styles.fareLabel}>
-                Base Fare ({selectedSeatIds.length || passengerCount} seat(s))
+                {t('seatSelection.baseFare', {
+                  count: selectedSeatIds.length || passengerCount,
+                })}
               </Text>
               <Text style={styles.fareVal}>{formatCurrencyInr(fareSummary.base)}</Text>
             </View>
             <View style={styles.fareLine}>
-              <Text style={styles.fareLabel}>Platform & Digital Pass Fee</Text>
+              <Text style={styles.fareLabel}>{t('seatSelection.platformFee')}</Text>
               <Text style={styles.fareVal}>{formatCurrencyInr(fareSummary.convenienceFee)}</Text>
             </View>
             <View style={styles.fareLine}>
-              <Text style={styles.fareLabel}>GST (5%)</Text>
+              <Text style={styles.fareLabel}>{t('seatSelection.gst')}</Text>
               <Text style={styles.fareVal}>{formatCurrencyInr(fareSummary.gst)}</Text>
             </View>
             <View style={styles.fareDivider} />
             <View style={styles.fareLine}>
-              <Text style={styles.fareTotalLabel}>Total Payable</Text>
+              <Text style={styles.fareTotalLabel}>{t('seatSelection.totalPayable')}</Text>
               <Text style={styles.fareTotalVal}>{formatCurrencyInr(fareSummary.total)}</Text>
             </View>
           </AppCard>
@@ -447,7 +468,9 @@ export const CoachSeatSelectionScreen: React.FC = () => {
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
           <AppButton
-            title={`Confirm Booking • ${formatCurrencyInr(fareSummary.total)}`}
+            title={t('seatSelection.confirmBtn', {
+              amount: formatCurrencyInr(fareSummary.total),
+            })}
             onPress={() => void handleConfirmBooking()}
             loading={submitting}
             disabled={selectedSeatIds.length !== passengerCount}

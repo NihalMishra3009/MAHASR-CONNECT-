@@ -31,6 +31,7 @@ export interface UserProfile {
   id: string;
   email: string | null;
   phone: string | null;
+  phoneVerified?: boolean;
   fullName: string;
   isGuest: boolean;
   role: 'PASSENGER' | 'OPERATIONS_ADMIN';

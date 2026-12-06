@@ -1,12 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
+import { formatLocalizedNotification } from '../i18n/notificationFormatter';
 import { COLORS, RADII, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 export const InAppAlertBanner: React.FC<{ onPress?: () => void }> = ({ onPress }) => {
+  const { t } = useTranslation();
   const { bannerNotification, dismissBanner } = useApp();
   const insets = useSafeAreaInsets();
 
@@ -17,6 +20,8 @@ export const InAppAlertBanner: React.FC<{ onPress?: () => void }> = ({ onPress }
   }, [bannerNotification, dismissBanner]);
 
   if (!bannerNotification) return null;
+
+  const formatted = formatLocalizedNotification(bannerNotification, t);
 
   return (
     <Animated.View
@@ -36,10 +41,10 @@ export const InAppAlertBanner: React.FC<{ onPress?: () => void }> = ({ onPress }
         </View>
         <View style={styles.body}>
           <Text style={styles.title} numberOfLines={1}>
-            {bannerNotification.title}
+            {formatted.title}
           </Text>
           <Text style={styles.message} numberOfLines={2}>
-            {bannerNotification.body}
+            {formatted.body}
           </Text>
         </View>
         <Pressable onPress={dismissBanner} hitSlop={10}>

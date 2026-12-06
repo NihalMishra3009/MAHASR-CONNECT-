@@ -1062,6 +1062,8 @@ router.post('/gate/scan', async (req, res, next) => {
           metadata: {
             scheduleId: b.schedule_id,
             bookingRef: b.booking_ref,
+            trainNumber: b.train_number,
+            seatSummary: seatSummary || b.booking_ref,
             platform: b.assigned_platform,
             gate: usedGate,
             journeyState: 'ONBOARD',

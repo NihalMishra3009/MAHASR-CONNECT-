@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { COLORS } from '../theme/tokens';
 import { JourneyState } from '../types/models';
 
@@ -64,4 +65,18 @@ export const JOURNEY_STATE_META: Record<
 
 export function isLiveJourneyAllowed(state: JourneyState): boolean {
   return state === 'ONBOARD' || state === 'ARRIVING' || state === 'COMPLETED';
+}
+
+export function getLocalizedJourneyStateMeta(
+  state: JourneyState,
+  t: TFunction
+): { label: string; shortLabel: string; color: string; bg: string; description: string } {
+  const base = JOURNEY_STATE_META[state];
+  return {
+    label: t(`journeyStates.${state}.label`, { defaultValue: base.label }),
+    shortLabel: t(`journeyStates.${state}.shortLabel`, { defaultValue: state }),
+    color: base.color,
+    bg: base.bg,
+    description: t(`journeyStates.${state}.description`, { defaultValue: base.description }),
+  };
 }

@@ -352,6 +352,7 @@ export class TrainSimulatorEngine {
             metadata: {
               scheduleId,
               bookingRef: b.booking_ref,
+              trainNumber: snap.trainNumber,
               platform: b.assigned_platform,
               gate: b.boarding_gate,
             },
@@ -422,7 +423,14 @@ export class TrainSimulatorEngine {
             eventType: 'TRAIN_DELAYED',
             title: `Schedule Update • +${delayMinutes} min Delay`,
             body: `Train ${snap.trainNumber} (${snap.trainName}) is running ${delayMinutes} min behind schedule. Reason: ${reason}.`,
-            metadata: { scheduleId, delayMinutes, reason, etaDestinationMin: kin.etaDestinationMin },
+            metadata: {
+              scheduleId,
+              trainNumber: snap.trainNumber,
+              trainName: snap.trainName,
+              delayMinutes,
+              reason,
+              etaDestinationMin: kin.etaDestinationMin,
+            },
             dedupeKey: `TRAIN_DELAYED:${b.id}:${delayMinutes}`,
           },
           client
@@ -510,6 +518,7 @@ export class TrainSimulatorEngine {
             metadata: {
               scheduleId,
               bookingRef: b.booking_ref,
+              trainNumber: snap.trainNumber,
               newPlatform,
               newGate: resolvedGate,
             },
@@ -610,8 +619,13 @@ export class TrainSimulatorEngine {
           [scheduleId, snap.trainId, JSON.stringify({ nextStationCode: kin.nextStationCode, etaMin: kin.etaDestinationMin })]
         );
 
-        const onboardBookings = await client.query<{ id: string; user_id: string; dest_name: string }>(
-          `SELECT b.id, b.user_id, st.name as dest_name
+        const onboardBookings = await client.query<{
+          id: string;
+          user_id: string;
+          dest_name: string;
+          dest_code: string;
+        }>(
+          `SELECT b.id, b.user_id, st.name as dest_name, st.code as dest_code
            FROM bookings b
            JOIN stations st ON st.id = b.destination_station_id
            WHERE b.schedule_id = $1 AND b.journey_state = 'ONBOARD'`,
@@ -634,7 +648,13 @@ export class TrainSimulatorEngine {
               eventType: 'DESTINATION_APPROACHING',
               title: `Approaching ${b.dest_name}`,
               body: `Train ${snap.trainNumber} will arrive at ${b.dest_name} in ~${Math.max(1, Math.round(kin.etaDestinationMin))} min. Please prepare your belongings.`,
-              metadata: { scheduleId, etaDestinationMin: kin.etaDestinationMin },
+              metadata: {
+                scheduleId,
+                trainNumber: snap.trainNumber,
+                destCode: b.dest_code,
+                destName: b.dest_name,
+                etaDestinationMin: kin.etaDestinationMin,
+              },
               dedupeKey: `DESTINATION_APPROACHING:${b.id}`,
             },
             client
@@ -651,8 +671,13 @@ export class TrainSimulatorEngine {
           [scheduleId, snap.trainId, JSON.stringify({ arrivedAt: new Date().toISOString() })]
         );
 
-        const activeBookings = await client.query<{ id: string; user_id: string; dest_name: string }>(
-          `SELECT b.id, b.user_id, st.name as dest_name
+        const activeBookings = await client.query<{
+          id: string;
+          user_id: string;
+          dest_name: string;
+          dest_code: string;
+        }>(
+          `SELECT b.id, b.user_id, st.name as dest_name, st.code as dest_code
            FROM bookings b
            JOIN stations st ON st.id = b.destination_station_id
            WHERE b.schedule_id = $1 AND b.journey_state IN ('ONBOARD', 'ARRIVING')`,
@@ -679,7 +704,12 @@ export class TrainSimulatorEngine {
               eventType: 'JOURNEY_COMPLETED',
               title: `Arrived at ${b.dest_name}`,
               body: `Thank you for riding MAHSR Connect on Train ${snap.trainNumber}. Your journey is now complete.`,
-              metadata: { scheduleId },
+              metadata: {
+                scheduleId,
+                trainNumber: snap.trainNumber,
+                destCode: b.dest_code,
+                destName: b.dest_name,
+              },
               dedupeKey: `JOURNEY_COMPLETED:${b.id}`,
             },
             client

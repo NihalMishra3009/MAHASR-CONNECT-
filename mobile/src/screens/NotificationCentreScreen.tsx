@@ -2,10 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { useApp } from '../context/AppContext';
+import { LOCALE_BY_LANGUAGE } from '../i18n';
+import { formatLocalizedNotification } from '../i18n/notificationFormatter';
 import { RootStackParamList } from '../navigation/types';
 import { COLORS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
@@ -34,18 +37,32 @@ function iconForEvent(eventType: string): {
 }
 
 export const NotificationCentreScreen: React.FC = () => {
+  const { t } = useTranslation();
   const navigation = useNavigation<NotifNav>();
-  const { notifications, unreadCount, markNotificationRead, markAllNotificationsRead } = useApp();
+  const {
+    language,
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useApp();
+
+  const subtitle =
+    unreadCount === 0
+      ? t('notifications.unreadZero')
+      : unreadCount === 1
+      ? t('notifications.unreadOne')
+      : t('notifications.unreadMany', { count: unreadCount });
 
   return (
     <ScreenContainer
-      title="Notification Centre"
-      subtitle={`${unreadCount} unread alert${unreadCount === 1 ? '' : 's'}`}
+      title={t('notifications.title')}
+      subtitle={subtitle}
       onBack={() => navigation.goBack()}
       rightAction={
         unreadCount > 0 ? (
           <Pressable onPress={() => void markAllNotificationsRead()}>
-            <Text style={styles.markAll}>Mark All Read</Text>
+            <Text style={styles.markAll}>{t('notifications.markAllRead')}</Text>
           </Pressable>
         ) : null
       }
@@ -53,15 +70,17 @@ export const NotificationCentreScreen: React.FC = () => {
       {notifications.length === 0 ? (
         <AppCard style={styles.emptyCard}>
           <Ionicons name="notifications-off-outline" size={38} color={COLORS.textMuted} />
-          <Text style={styles.emptyTitle}>All Caught Up</Text>
-          <Text style={styles.emptyBody}>
-            Departure reminders, boarding alerts, platform changes, delays, and arrival notices appear here automatically.
-          </Text>
+          <Text style={styles.emptyTitle}>{t('notifications.emptyTitle')}</Text>
+          <Text style={styles.emptyBody}>{t('notifications.emptyBody')}</Text>
         </AppCard>
       ) : (
         <View style={styles.list}>
           {notifications.map((n) => {
             const icon = iconForEvent(n.eventType);
+            const localizedEvent = t(`notifications.eventTypes.${n.eventType}`, {
+              defaultValue: n.eventType.replace(/_/g, ' '),
+            });
+            const formatted = formatLocalizedNotification(n, t);
             return (
               <AppCard
                 key={n.id}
@@ -93,17 +112,17 @@ export const NotificationCentreScreen: React.FC = () => {
                   <View style={styles.body}>
                     <View style={styles.titleRow}>
                       <Text style={styles.title} numberOfLines={1}>
-                        {n.title}
+                        {formatted.title}
                       </Text>
                       {!n.isRead ? <View style={styles.unreadDot} /> : null}
                     </View>
-                    <Text style={styles.message}>{n.body}</Text>
+                    <Text style={styles.message}>{formatted.body}</Text>
                     <Text style={styles.timestamp}>
-                      {new Date(n.createdAt).toLocaleTimeString([], {
+                      {new Date(n.createdAt).toLocaleTimeString(LOCALE_BY_LANGUAGE[language], {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}{' '}
-                      • {n.eventType.replace(/_/g, ' ')}
+                      • {localizedEvent}
                     </Text>
                   </View>
                 </View>

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   FlatList,
   Modal,
@@ -11,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getStateLocalizedName, getStationLocalizedName } from '../constants/stations';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { Station } from '../types/models';
 
@@ -33,19 +35,23 @@ export const StationPickerModal: React.FC<StationPickerModalProps> = ({
   onSelect,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return stations;
-    return stations.filter(
-      (s) =>
+    return stations.filter((s) => {
+      const localName = getStationLocalizedName(t, s.code, s.name).toLowerCase();
+      return (
         s.name.toLowerCase().includes(q) ||
+        localName.includes(q) ||
         s.code.toLowerCase().includes(q) ||
         s.city.toLowerCase().includes(q) ||
         s.state.toLowerCase().includes(q)
-    );
-  }, [stations, query]);
+      );
+    });
+  }, [stations, query, t]);
 
   return (
     <Modal
@@ -56,13 +62,16 @@ export const StationPickerModal: React.FC<StationPickerModalProps> = ({
     >
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
-          <View>
+          <View style={styles.headerTextWrap}>
             <Text style={styles.title}>{title}</Text>
-            <Text style={styles.subtitle}>
-              Official 12-Station MAHSR Corridor (508.2 km)
-            </Text>
+            <Text style={styles.subtitle}>{t('stationPicker.subtitle')}</Text>
           </View>
-          <Pressable onPress={onClose} style={styles.closeBtn}>
+          <Pressable
+            onPress={onClose}
+            style={styles.closeBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+          >
             <Ionicons name="close" size={22} color={COLORS.textPrimary} />
           </Pressable>
         </View>
@@ -72,7 +81,7 @@ export const StationPickerModal: React.FC<StationPickerModalProps> = ({
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search station name, city, or code..."
+            placeholder={t('stationPicker.searchPlaceholder')}
             placeholderTextColor={COLORS.textMuted}
             style={styles.searchInput}
           />
@@ -90,6 +99,8 @@ export const StationPickerModal: React.FC<StationPickerModalProps> = ({
           renderItem={({ item }) => {
             const isSelected = item.code === selectedCode;
             const isDisabled = item.code === disabledCode;
+            const stationDisplay = getStationLocalizedName(t, item.code, item.name);
+            const stateDisplay = getStateLocalizedName(t, item.state);
 
             return (
               <Pressable
@@ -114,21 +125,23 @@ export const StationPickerModal: React.FC<StationPickerModalProps> = ({
 
                 <View style={styles.rowBody}>
                   <View style={styles.rowTop}>
-                    <Text style={styles.stationName}>{item.name}</Text>
+                    <Text style={styles.stationName}>{stationDisplay}</Text>
                     <View style={styles.codeBadge}>
                       <Text style={styles.codeText}>{item.code}</Text>
                     </View>
                   </View>
                   <Text style={styles.metaText}>
-                    {item.state} • {item.kmFromMumbai} km •{' '}
-                    {item.isUnderground ? 'Underground Terminus' : 'Elevated Viaduct'}
+                    {stateDisplay} • {item.kmFromMumbai} {t('common.km')} •{' '}
+                    {item.isUnderground
+                      ? t('stationPicker.underground')
+                      : t('stationPicker.elevated')}
                   </Text>
                 </View>
 
                 {isSelected ? (
                   <Ionicons name="checkmark-circle" size={22} color={COLORS.accent} />
                 ) : isDisabled ? (
-                  <Text style={styles.disabledLabel}>Selected</Text>
+                  <Text style={styles.disabledLabel}>{t('stationPicker.selected')}</Text>
                 ) : (
                   <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
                 )}
@@ -153,6 +166,10 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderSubtle,
+  },
+  headerTextWrap: {
+    flex: 1,
+    paddingRight: SPACING.md,
   },
   title: {
     ...TYPOGRAPHY.h2,

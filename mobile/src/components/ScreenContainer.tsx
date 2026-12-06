@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -34,6 +35,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   style,
   contentContainerStyle,
 }) => {
+  const { t } = useTranslation();
   const header =
     title || onBack || rightAction ? (
       <View style={styles.header}>
@@ -44,7 +46,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
               style={styles.backBtn}
               hitSlop={12}
               accessibilityRole="button"
-              accessibilityLabel="Go back"
+              accessibilityLabel={t('common.goBack')}
             >
               <Ionicons name="chevron-back" size={22} color={COLORS.textPrimary} />
             </Pressable>

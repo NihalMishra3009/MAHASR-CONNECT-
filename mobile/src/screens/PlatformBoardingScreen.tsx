@@ -5,12 +5,13 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StatusBadge } from '../components/StatusBadge';
-import { JOURNEY_STATE_META } from '../constants/journeyStates';
+import { getLocalizedJourneyStateMeta } from '../constants/journeyStates';
 import { useApp } from '../context/AppContext';
 import { RootStackParamList } from '../navigation/types';
 import { apiClient } from '../services/apiClient';
@@ -23,6 +24,7 @@ type BoardingNav = NativeStackNavigationProp<RootStackParamList, 'PlatformBoardi
 const COACH_ORDER = ['B1', 'E1', 'E2', 'C1', 'C2', 'C3'];
 
 export const PlatformBoardingScreen: React.FC = () => {
+  const { t } = useTranslation();
   const route = useRoute<BoardingRoute>();
   const navigation = useNavigation<BoardingNav>();
   const { bookingId } = route.params;
@@ -51,7 +53,7 @@ export const PlatformBoardingScreen: React.FC = () => {
 
   if (loading || !booking) {
     return (
-      <ScreenContainer title="Platform & Boarding" onBack={() => navigation.goBack()}>
+      <ScreenContainer title={t('platformBoarding.title')} onBack={() => navigation.goBack()}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={COLORS.accent} />
         </View>
@@ -61,7 +63,7 @@ export const PlatformBoardingScreen: React.FC = () => {
 
   const sim = simulationBySchedule[booking.scheduleId] ?? booking.simulation;
   const boardingStatus = sim?.boardingStatus ?? booking.boardingStatus;
-  const stateMeta = JOURNEY_STATE_META[booking.journeyState];
+  const stateMeta = getLocalizedJourneyStateMeta(booking.journeyState, t);
   const passengerCoach = booking.passengers[0]?.coachCode;
 
   const boardingColor =
@@ -79,16 +81,20 @@ export const PlatformBoardingScreen: React.FC = () => {
       await loadBooking();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
-      Alert.alert('Status Update', (e as Error).message);
+      Alert.alert(t('platformBoarding.statusUpdateTitle'), (e as Error).message);
     } finally {
       setBusy(false);
     }
   };
 
+  const localizedBoardingStatus = t(`platformBoarding.boardingStatus.${boardingStatus}`, {
+    defaultValue: boardingStatus.replace('_', ' '),
+  });
+
   return (
     <ScreenContainer
-      title="Platform & Boarding"
-      subtitle={`Train ${booking.trainNumber} • ${booking.origin.code} → ${booking.destination.code}`}
+      title={t('platformBoarding.title')}
+      subtitle={`${t('home.trainPrefix', { number: booking.trainNumber })} • ${booking.origin.code} → ${booking.destination.code}`}
       onBack={() => navigation.goBack()}
     >
       {/* Concourse Header */}
@@ -104,14 +110,19 @@ export const PlatformBoardingScreen: React.FC = () => {
         />
         <View style={styles.heroContent}>
           <StatusBadge
-            label={`BOARDING: ${boardingStatus.replace('_', ' ')}`}
+            label={t('platformBoarding.boardingLabel', { status: localizedBoardingStatus })}
             color={boardingColor}
             backgroundColor={COLORS.bgSecondary}
             pulse={boardingStatus === 'OPEN'}
           />
-          <Text style={styles.heroPlat}>Platform {booking.assignedPlatform}</Text>
+          <Text style={styles.heroPlat}>
+            {t('platformBoarding.platformTitle', { platform: booking.assignedPlatform })}
+          </Text>
           <Text style={styles.heroGate}>
-            Boarding Gate {booking.boardingGate} • Departs {booking.origin.departureTime}
+            {t('platformBoarding.gateSubtitle', {
+              gate: booking.boardingGate,
+              time: booking.origin.departureTime,
+            })}
           </Text>
         </View>
       </View>
@@ -119,8 +130,8 @@ export const PlatformBoardingScreen: React.FC = () => {
       {/* Journey State Card */}
       <AppCard highlighted>
         <View style={styles.rowBetween}>
-          <View>
-            <Text style={styles.label}>JOURNEY LIFECYCLE</Text>
+          <View style={styles.flex}>
+            <Text style={styles.label}>{t('platformBoarding.lifecycleLabel')}</Text>
             <Text style={styles.stateTitle}>{stateMeta.label}</Text>
           </View>
           <StatusBadge
@@ -133,7 +144,7 @@ export const PlatformBoardingScreen: React.FC = () => {
 
         {/* Coach Position Along Platform */}
         <Text style={[styles.label, { marginTop: SPACING.md }]}>
-          COACH POSITION ALONG PLATFORM {booking.assignedPlatform}
+          {t('platformBoarding.coachPositionLabel', { platform: booking.assignedPlatform })}
         </Text>
         <View style={styles.coachStrip}>
           {COACH_ORDER.map((code) => {
@@ -146,7 +157,7 @@ export const PlatformBoardingScreen: React.FC = () => {
                 <Text style={[styles.coachCellText, isMine && styles.coachCellTextActive]}>
                   {code}
                 </Text>
-                {isMine ? <Text style={styles.youTag}>YOU</Text> : null}
+                {isMine ? <Text style={styles.youTag}>{t('common.you')}</Text> : null}
               </View>
             );
           })}
@@ -157,7 +168,7 @@ export const PlatformBoardingScreen: React.FC = () => {
       <View style={styles.actionsWrap}>
         {booking.journeyState === 'BOOKED' ? (
           <AppButton
-            title="I've Arrived at Station (Check-In)"
+            title={t('platformBoarding.checkInBtn')}
             variant="secondary"
             onPress={() => void handleArriveStation()}
             loading={busy}
@@ -169,7 +180,7 @@ export const PlatformBoardingScreen: React.FC = () => {
         booking.journeyState === 'ARRIVING' ||
         booking.journeyState === 'COMPLETED' ? (
           <AppButton
-            title="Open Live Journey Mode"
+            title={t('platformBoarding.openLiveBtn')}
             onPress={() => navigation.navigate('MainTabs', { screen: 'JourneyTab' })}
             icon={<Ionicons name="navigate-outline" size={18} color={COLORS.bg} />}
           />
@@ -184,25 +195,25 @@ export const PlatformBoardingScreen: React.FC = () => {
                 />
                 <Text style={styles.gateInfoTitle}>
                   {boardingStatus === 'OPEN'
-                    ? `Gate ${booking.boardingGate} Open — Present Your QR Ticket`
+                    ? t('platformBoarding.gateOpenTitle', { gate: booking.boardingGate })
                     : boardingStatus === 'COMPLETED'
-                    ? 'Boarding Gate Closed'
-                    : `Waiting for Operator to Open Gate ${booking.boardingGate}`}
+                    ? t('platformBoarding.gateClosedTitle')
+                    : t('platformBoarding.gateWaitTitle', { gate: booking.boardingGate })}
                 </Text>
               </View>
               <Text style={styles.gateInfoBody}>
                 {boardingStatus === 'OPEN'
-                  ? 'Show your digital QR pass to the railway gate operator. Live Journey Mode will activate automatically once your ticket is scanned.'
+                  ? t('platformBoarding.gateOpenBody')
                   : boardingStatus === 'COMPLETED'
-                  ? 'This train has closed gate boarding. Please contact station staff for assistance.'
-                  : 'You will receive a real-time notification as soon as railway operations opens boarding for this train.'}
+                  ? t('platformBoarding.gateClosedBody')
+                  : t('platformBoarding.gateWaitBody')}
               </Text>
             </AppCard>
             <AppButton
               title={
                 boardingStatus === 'OPEN'
-                  ? 'Show Digital QR Ticket at Gate →'
-                  : 'View Digital QR Ticket'
+                  ? t('platformBoarding.showQrGateBtn')
+                  : t('platformBoarding.viewQrBtn')
               }
               onPress={() => navigation.navigate('QrTicket', { bookingId: booking.id })}
               icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
@@ -211,7 +222,7 @@ export const PlatformBoardingScreen: React.FC = () => {
         )}
 
         <AppButton
-          title="Station Navigation & Wayfinding"
+          title={t('platformBoarding.stationNavBtn')}
           variant="ghost"
           compact
           onPress={() =>

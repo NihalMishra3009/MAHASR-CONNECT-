@@ -4,41 +4,53 @@ import { CompositeNavigationProp, useNavigation } from '@react-navigation/native
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { StationPickerModal } from '../components/StationPickerModal';
 import { StatusBadge } from '../components/StatusBadge';
-import { JOURNEY_STATE_META } from '../constants/journeyStates';
+import { getLocalizedJourneyStateMeta } from '../constants/journeyStates';
+import { getStationLocalizedName } from '../constants/stations';
 import { useApp } from '../context/AppContext';
+import { LOCALE_BY_LANGUAGE } from '../i18n';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { LanguageCode } from '../types/models';
 
 type HomeNavProp = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'HomeTab'>,
   NativeStackNavigationProp<RootStackParamList>
 >;
 
-function getNextDays(count = 7) {
+function getNextDays(
+  count: number,
+  lang: LanguageCode,
+  todayLabel: string,
+  tomorrowLabel: string
+) {
   const list: Array<{ iso: string; dayLabel: string; dateNum: string; month: string }> = [];
   const base = new Date();
+  const locale = LOCALE_BY_LANGUAGE[lang] || 'en-IN';
   for (let i = 0; i < count; i++) {
     const d = new Date(base.getTime() + i * 86400000);
     const iso = d.toISOString().slice(0, 10);
     const dayLabel =
-      i === 0 ? 'Today' : i === 1 ? 'Tmrw' : d.toLocaleDateString('en-US', { weekday: 'short' });
+      i === 0 ? todayLabel : i === 1 ? tomorrowLabel : d.toLocaleDateString(locale, { weekday: 'short' });
     const dateNum = d.getDate().toString();
-    const month = d.toLocaleDateString('en-US', { month: 'short' });
+    const month = d.toLocaleDateString(locale, { month: 'short' });
     list.push({ iso, dayLabel, dateNum, month });
   }
   return list;
 }
 
 export const HomePlannerScreen: React.FC = () => {
+  const { t } = useTranslation();
   const navigation = useNavigation<HomeNavProp>();
   const {
     user,
+    language,
     stations,
     activeBooking,
     unreadCount,
@@ -49,7 +61,10 @@ export const HomePlannerScreen: React.FC = () => {
 
   const [fromCode, setFromCode] = useState('MUM');
   const [toCode, setToCode] = useState('SBR');
-  const days = useMemo(() => getNextDays(7), []);
+  const days = useMemo(
+    () => getNextDays(7, language, t('home.today'), t('home.tomorrow')),
+    [language, t]
+  );
   const [selectedDate, setSelectedDate] = useState(days[0].iso);
   const [passengers, setPassengers] = useState(1);
   const [pickerTarget, setPickerTarget] = useState<'from' | 'to' | null>(null);
@@ -57,6 +72,8 @@ export const HomePlannerScreen: React.FC = () => {
 
   const fromStation = stations.find((s) => s.code === fromCode) ?? stations[0];
   const toStation = stations.find((s) => s.code === toCode) ?? stations[stations.length - 1];
+  const fromDisplayName = getStationLocalizedName(t, fromStation.code, fromStation.name);
+  const toDisplayName = getStationLocalizedName(t, toStation.code, toStation.name);
 
   const handleSwap = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -67,7 +84,7 @@ export const HomePlannerScreen: React.FC = () => {
 
   const handleSearch = async () => {
     if (fromCode === toCode) {
-      setValidationError('Origin and destination stations cannot be the same.');
+      setValidationError(t('home.sameStationError'));
       return;
     }
     setValidationError(null);
@@ -85,14 +102,22 @@ export const HomePlannerScreen: React.FC = () => {
     });
   };
 
+  const activeStateMeta = activeBooking
+    ? getLocalizedJourneyStateMeta(activeBooking.journeyState, t)
+    : null;
+  const passengerFirstName =
+    user?.isGuest || !user?.fullName
+      ? t('common.passenger')
+      : user.fullName.split(' ')[0];
+
   return (
     <ScreenContainer>
       {/* Top Greeting & Notification Trigger */}
       <View style={styles.topRow}>
-        <View>
-          <Text style={styles.greetingLabel}>MAHSR CORRIDOR • 508 KM</Text>
-          <Text style={styles.greetingTitle}>
-            Hello, {user?.fullName?.split(' ')[0] || 'Passenger'}
+        <View style={styles.flex}>
+          <Text style={styles.greetingLabel}>{t('common.corridorShort')}</Text>
+          <Text style={styles.greetingTitle} numberOfLines={1}>
+            {t('home.hello', { name: passengerFirstName })}
           </Text>
         </View>
         <View style={styles.topActions}>
@@ -104,12 +129,14 @@ export const HomePlannerScreen: React.FC = () => {
               ]}
             />
             <Text style={styles.syncText}>
-              {isRealtimeConnected ? 'LIVE' : 'SYNC'}
+              {isRealtimeConnected ? t('common.live') : t('common.sync')}
             </Text>
           </View>
           <Pressable
             onPress={() => navigation.navigate('NotificationCentre')}
             style={styles.bellBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('home.notificationsA11y')}
           >
             <Ionicons name="notifications-outline" size={20} color={COLORS.textPrimary} />
             {unreadCount > 0 ? (
@@ -124,9 +151,13 @@ export const HomePlannerScreen: React.FC = () => {
       {/* Journey Planner Card */}
       <AppCard elevated highlighted style={styles.plannerCard}>
         <View style={styles.plannerHeader}>
-          <Text style={styles.plannerTitle}>Plan Bullet Train Journey</Text>
+          <Text style={[styles.plannerTitle, styles.flex]} numberOfLines={1}>
+            {t('home.planTitle')}
+          </Text>
           <Text style={styles.corridorDirection}>
-            {toStation.sequenceOrder > fromStation.sequenceOrder ? 'Northbound ↑' : 'Southbound ↓'}
+            {toStation.sequenceOrder > fromStation.sequenceOrder
+              ? t('home.northbound')
+              : t('home.southbound')}
           </Text>
         </View>
 
@@ -137,10 +168,12 @@ export const HomePlannerScreen: React.FC = () => {
           >
             <View style={styles.stationLabelRow}>
               <Ionicons name="radio-button-on" size={14} color={COLORS.accent} />
-              <Text style={styles.selectorTag}>FROM STATION</Text>
+              <Text style={styles.selectorTag}>{t('home.fromStation')}</Text>
             </View>
             <View style={styles.selectorMain}>
-              <Text style={styles.selectorName}>{fromStation.name}</Text>
+              <Text style={styles.selectorName} numberOfLines={1}>
+                {fromDisplayName}
+              </Text>
               <Text style={styles.selectorCode}>{fromStation.code}</Text>
             </View>
           </Pressable>
@@ -149,7 +182,7 @@ export const HomePlannerScreen: React.FC = () => {
             onPress={handleSwap}
             style={styles.swapBtn}
             accessibilityRole="button"
-            accessibilityLabel="Swap stations"
+            accessibilityLabel={t('home.swapA11y')}
           >
             <Ionicons name="swap-vertical" size={18} color={COLORS.bg} />
           </Pressable>
@@ -160,10 +193,12 @@ export const HomePlannerScreen: React.FC = () => {
           >
             <View style={styles.stationLabelRow}>
               <Ionicons name="location" size={14} color={COLORS.warning} />
-              <Text style={styles.selectorTag}>TO STATION</Text>
+              <Text style={styles.selectorTag}>{t('home.toStation')}</Text>
             </View>
             <View style={styles.selectorMain}>
-              <Text style={styles.selectorName}>{toStation.name}</Text>
+              <Text style={styles.selectorName} numberOfLines={1}>
+                {toDisplayName}
+              </Text>
               <Text style={styles.selectorCode}>{toStation.code}</Text>
             </View>
           </Pressable>
@@ -171,7 +206,7 @@ export const HomePlannerScreen: React.FC = () => {
 
         {/* Date Selector */}
         <View style={styles.subSection}>
-          <Text style={styles.selectorTag}>DEPARTURE DATE</Text>
+          <Text style={styles.selectorTag}>{t('home.departureDate')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -188,13 +223,13 @@ export const HomePlannerScreen: React.FC = () => {
                   }}
                   style={[styles.dateChip, active && styles.dateChipActive]}
                 >
-                  <Text style={[styles.dateDay, active && styles.dateTextActive]}>
+                  <Text style={[styles.dateDay, active && styles.dateTextActive]} numberOfLines={1}>
                     {d.dayLabel}
                   </Text>
                   <Text style={[styles.dateNum, active && styles.dateTextActive]}>
                     {d.dateNum}
                   </Text>
-                  <Text style={[styles.dateMonth, active && styles.dateTextActive]}>
+                  <Text style={[styles.dateMonth, active && styles.dateTextActive]} numberOfLines={1}>
                     {d.month}
                   </Text>
                 </Pressable>
@@ -206,9 +241,11 @@ export const HomePlannerScreen: React.FC = () => {
         {/* Passenger Counter */}
         <View style={styles.paxRow}>
           <View>
-            <Text style={styles.selectorTag}>PASSENGERS</Text>
+            <Text style={styles.selectorTag}>{t('home.passengersLabel')}</Text>
             <Text style={styles.paxSubtitle}>
-              {passengers} {passengers === 1 ? 'Traveler' : 'Travelers'} • Max 6
+              {passengers}{' '}
+              {passengers === 1 ? t('common.traveler') : t('common.travelers')} •{' '}
+              {t('home.maxSix')}
             </Text>
           </View>
           <View style={styles.counterWrap}>
@@ -231,19 +268,19 @@ export const HomePlannerScreen: React.FC = () => {
         {validationError ? <Text style={styles.errorText}>{validationError}</Text> : null}
 
         <AppButton
-          title="Search High-Speed Trains"
+          title={t('home.searchBtn')}
           onPress={() => void handleSearch()}
           icon={<Ionicons name="search" size={18} color={COLORS.bg} />}
         />
       </AppCard>
 
       {/* Upcoming Journey Card */}
-      {activeBooking ? (
+      {activeBooking && activeStateMeta ? (
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Active Journey</Text>
+            <Text style={styles.sectionTitle}>{t('home.activeJourney')}</Text>
             <Pressable onPress={() => navigation.navigate('TicketsTab')}>
-              <Text style={styles.seeAll}>All Tickets</Text>
+              <Text style={styles.seeAll}>{t('home.allTickets')}</Text>
             </Pressable>
           </View>
 
@@ -258,41 +295,44 @@ export const HomePlannerScreen: React.FC = () => {
             }}
           >
             <View style={styles.activeTop}>
-              <View>
+              <View style={styles.flex}>
                 <Text style={styles.trainMeta}>
-                  Train {activeBooking.trainNumber} • {activeBooking.trainName}
+                  {t('home.trainPrefix', { number: activeBooking.trainNumber })} •{' '}
+                  {activeBooking.trainName}
                 </Text>
                 <Text style={styles.routeLine}>
                   {activeBooking.origin.code} → {activeBooking.destination.code}
                 </Text>
               </View>
               <StatusBadge
-                label={JOURNEY_STATE_META[activeBooking.journeyState].label}
-                color={JOURNEY_STATE_META[activeBooking.journeyState].color}
-                backgroundColor={JOURNEY_STATE_META[activeBooking.journeyState].bg}
+                label={activeStateMeta.label}
+                color={activeStateMeta.color}
+                backgroundColor={activeStateMeta.bg}
                 pulse={activeBooking.journeyState === 'ONBOARD' || activeBooking.journeyState === 'BOARDING'}
               />
             </View>
 
             <View style={styles.activeInfoRow}>
               <Text style={styles.activeInfoText}>
-                {activeBooking.travelDate} • Dep {activeBooking.origin.departureTime}
+                {activeBooking.travelDate} • {t('common.dep')}{' '}
+                {activeBooking.origin.departureTime}
               </Text>
               <Text style={styles.activeInfoText}>
-                Platform {activeBooking.assignedPlatform} • {activeBooking.boardingGate}
+                {t('common.platform')} {activeBooking.assignedPlatform} •{' '}
+                {activeBooking.boardingGate}
               </Text>
             </View>
 
             <View style={styles.quickBtnRow}>
               <AppButton
-                title="QR Ticket"
+                title={t('home.qrTicketBtn')}
                 variant="secondary"
                 compact
                 style={styles.flex}
                 onPress={() => navigation.navigate('QrTicket', { bookingId: activeBooking.id })}
               />
               <AppButton
-                title="Station Nav"
+                title={t('home.stationNavBtn')}
                 variant="secondary"
                 compact
                 style={styles.flex}
@@ -304,7 +344,7 @@ export const HomePlannerScreen: React.FC = () => {
                 }
               />
               <AppButton
-                title="Boarding"
+                title={t('home.boardingBtn')}
                 variant="ghost"
                 compact
                 style={styles.flex}
@@ -318,7 +358,7 @@ export const HomePlannerScreen: React.FC = () => {
       {/* Recent Searches */}
       {recentSearches.length > 0 ? (
         <View style={styles.sectionBlock}>
-          <Text style={styles.sectionTitle}>Recent Searches</Text>
+          <Text style={styles.sectionTitle}>{t('home.recentSearches')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -344,7 +384,7 @@ export const HomePlannerScreen: React.FC = () => {
                   {item.fromCode} → {item.toCode}
                 </Text>
                 <Text style={styles.recentMeta}>
-                  {item.date} • {item.passengers} pax
+                  {item.date} • {t('home.paxShort', { count: item.passengers })}
                 </Text>
               </Pressable>
             ))}
@@ -354,27 +394,25 @@ export const HomePlannerScreen: React.FC = () => {
 
       {/* Corridor Travel Highlights */}
       <View style={styles.sectionBlock}>
-        <Text style={styles.sectionTitle}>Corridor Travel Info</Text>
+        <Text style={styles.sectionTitle}>{t('home.corridorInfo')}</Text>
         <View style={styles.infoGrid}>
           <AppCard style={styles.infoCard}>
             <Ionicons name="speedometer-outline" size={20} color={COLORS.accent} />
-            <Text style={styles.infoValue}>320 km/h</Text>
-            <Text style={styles.infoLabel}>Design Operating Speed</Text>
+            <Text style={styles.infoValue}>{t('home.designSpeedVal')}</Text>
+            <Text style={styles.infoLabel}>{t('home.designSpeedLabel')}</Text>
           </AppCard>
           <AppCard style={styles.infoCard}>
             <Ionicons name="git-commit-outline" size={20} color={COLORS.info} />
-            <Text style={styles.infoValue}>12 Hubs</Text>
-            <Text style={styles.infoLabel}>Mumbai BKC to Sabarmati</Text>
+            <Text style={styles.infoValue}>{t('home.hubsVal')}</Text>
+            <Text style={styles.infoLabel}>{t('home.hubsLabel')}</Text>
           </AppCard>
         </View>
-        <Text style={styles.illustrativeNote}>
-          Timetables and fares shown in MAHSR Connect are illustrative demonstration data only.
-        </Text>
+        <Text style={styles.illustrativeNote}>{t('home.illustrativeNote')}</Text>
       </View>
 
       <StationPickerModal
         visible={pickerTarget !== null}
-        title={pickerTarget === 'from' ? 'Select Departure Station' : 'Select Arrival Station'}
+        title={pickerTarget === 'from' ? t('home.selectDeparture') : t('home.selectArrival')}
         stations={stations}
         selectedCode={pickerTarget === 'from' ? fromCode : toCode}
         disabledCode={pickerTarget === 'from' ? toCode : fromCode}
