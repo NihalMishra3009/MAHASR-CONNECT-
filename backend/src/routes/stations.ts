@@ -91,7 +91,7 @@ router.get('/:code', async (req, res, next) => {
           status: p.status,
         })),
         prototypeNotice:
-          'Illustrative station layout prototype for MAHSR Connect. Not an official NHSRCL as-built architectural plan.',
+          'Illustrative station layout prototype for PRAVAHA on the MAHSR corridor. Not an official NHSRCL as-built architectural plan.',
       },
     });
   } catch (err) {

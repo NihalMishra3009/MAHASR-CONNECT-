@@ -36,7 +36,7 @@ export async function sendOtpSms(phoneE164: string, otpCode: string): Promise<vo
     const body = new URLSearchParams({
       To: phoneE164,
       From: env.twilioFromNumber,
-      Body: `Your MAHSR Connect verification code is ${otpCode}. Valid for 5 minutes. Do not share this code.`,
+      Body: `Your PRAVAHA verification code is ${otpCode}. Valid for 5 minutes. Do not share this code.`,
     });
 
     const resp = await fetch(url, {

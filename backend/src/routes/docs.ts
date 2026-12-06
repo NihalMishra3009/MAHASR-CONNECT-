@@ -4,7 +4,7 @@ const router = Router();
 
 router.get('/', (_req, res) => {
   res.json({
-    service: 'MAHSR Connect Backend API',
+    service: 'PRAVAHA Backend API',
     version: '1.0.0',
     corridor: 'Mumbai–Ahmedabad High-Speed Rail (12 Official Stations)',
     realtimeEvents: [

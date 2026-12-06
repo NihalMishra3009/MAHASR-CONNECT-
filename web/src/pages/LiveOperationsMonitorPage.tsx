@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Cpu,
   Radio,
   RefreshCw,
   ShieldCheck,
@@ -13,18 +12,16 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import stationConcourse from '../assets/images/station-concourse.jpg';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
 import { useOperations } from '../context/OperationsContext';
 import { opsApi } from '../services/apiClient';
-import { SimulatorPage } from './SimulatorPage';
 
 export const LiveOperationsMonitorPage: React.FC = () => {
   const navigate = useNavigate();
   const { isWsConnected, isStale, lastUpdateAt, recentLiveEvents } = useOperations();
-  const [showSimulatorDeck, setShowSimulatorDeck] = useState(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['ops', 'overview'],
@@ -83,7 +80,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
           <div>
             <div className="corridor-live-pill" style={{ marginBottom: 6 }}>
               <span className="corridor-live-dot" />
-              <span>REAL-TIME OPERATIONS MONITOR • SIMULATOR TELEMETRY</span>
+              <span>REAL-TIME OPERATIONS MONITOR • LIVE TELEMETRY</span>
             </div>
             <h2 style={{ fontSize: 18, fontWeight: 700 }}>
               Corridor Operational Health & Live Service Telemetry
@@ -95,14 +92,6 @@ export const LiveOperationsMonitorPage: React.FC = () => {
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button
               type="button"
-              className={`btn btn-sm ${showSimulatorDeck ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setShowSimulatorDeck((v) => !v)}
-            >
-              <Cpu size={14} />
-              {showSimulatorDeck ? 'Hide Simulator Controls' : 'Open Simulator Controls'}
-            </button>
-            <button
-              type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => navigate('/tracking')}
             >
@@ -111,22 +100,6 @@ export const LiveOperationsMonitorPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Optional Embedded Train Simulator Dispatch Controls */}
-      {showSimulatorDeck ? (
-        <div
-          className="card card-elevated"
-          style={{ borderColor: 'var(--accent-border)', display: 'flex', flexDirection: 'column', gap: 16 }}
-        >
-          <div className="card-header" style={{ marginBottom: 0 }}>
-            <span className="card-title">Shared Backend Simulator & Delay Control Console</span>
-            <span className="mono" style={{ fontSize: 11.5, color: 'var(--accent)' }}>
-              SYNCED TO /api/operations/simulator/*
-            </span>
-          </div>
-          <SimulatorPage />
-        </div>
-      ) : null}
 
       {/* Operational Health & Boarding KPIs */}
       <div className="kpi-grid">
@@ -288,8 +261,8 @@ export const LiveOperationsMonitorPage: React.FC = () => {
               <tr>
                 <th>Service</th>
                 <th>Corridor</th>
-                <th>Phase / Sim</th>
-                <th>Speed (Sim)</th>
+                <th>Phase</th>
+                <th>Speed</th>
                 <th>Progress</th>
                 <th>Platform & Gate</th>
                 <th>Next Station</th>
@@ -375,7 +348,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
           </div>
           {recentEvents.length === 0 ? (
             <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              No persisted events yet. Run simulator steps, boarding scans, or platform updates.
+              No persisted events yet. Boarding scans, platform updates, and active runs appear here.
             </p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

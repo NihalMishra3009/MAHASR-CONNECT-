@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Play, Pause, Radio } from 'lucide-react';
+import { ArrowLeft, Radio } from 'lucide-react';
 import React from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
@@ -64,21 +64,6 @@ export const TrainDetailPage: React.FC = () => {
             onClick={() => actionMut.mutate(() => opsApi.openBoarding(t.scheduleId))}
           >
             Open Boarding
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={actionMut.isPending}
-            onClick={() =>
-              actionMut.mutate(() =>
-                sim.isRunning
-                  ? opsApi.pauseSimulator(t.scheduleId)
-                  : opsApi.startSimulator(t.scheduleId, 120)
-              )
-            }
-          >
-            {sim.isRunning ? <Pause size={14} /> : <Play size={14} />}
-            {sim.isRunning ? 'Pause Run' : 'Start Run'}
           </button>
           <button
             type="button"

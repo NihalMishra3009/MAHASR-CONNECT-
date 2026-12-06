@@ -37,10 +37,10 @@ const AppRoutes: React.FC = () => {
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg-primary)' }}>
         <div style={{ textAlign: 'center' }}>
           <div className="ops-brand-badge" style={{ margin: '0 auto 12px', width: 46, height: 46 }}>
-            MC
+            PR
           </div>
           <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-            Connecting to MAHSR Operations Control…
+            Connecting to PRAVAHA Operations Control…
           </div>
         </div>
       </div>

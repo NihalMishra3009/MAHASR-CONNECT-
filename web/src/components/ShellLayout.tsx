@@ -4,6 +4,8 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  Cpu,
+  FlaskConical,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -24,80 +26,115 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useOperations } from '../context/OperationsContext';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Overview Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/trains', label: 'Train Management', icon: TrainFront },
-  { to: '/tracking', label: 'Live Train Tracking', icon: Radio },
-  { to: '/platforms', label: 'Platform Management', icon: Split },
-  { to: '/bookings', label: 'Passenger Bookings', icon: Ticket },
-  { to: '/scanner', label: 'QR Gate Scanner', icon: QrCode },
-  { to: '/announcements', label: 'Alerts & Announcements', icon: Megaphone },
-  { to: '/monitor', label: 'Live Operations Monitor', icon: MonitorCheck },
-  { to: '/reports', label: 'Operations Reports', icon: BarChart3 },
-  { to: '/events', label: 'Events & Audit', icon: Activity },
-  { to: '/settings', label: 'System Settings', icon: Settings },
+interface NavGroup {
+  label: string;
+  items: Array<{
+    to: string;
+    label: string;
+    icon: React.ComponentType<{ size?: number; style?: React.CSSProperties }>;
+    end?: boolean;
+  }>;
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'COMMAND CENTRE',
+    items: [
+      { to: '/', label: 'Overview Dashboard', icon: LayoutDashboard, end: true },
+      { to: '/monitor', label: 'Live Operations', icon: MonitorCheck },
+    ],
+  },
+  {
+    label: 'RAILWAY OPERATIONS',
+    items: [
+      { to: '/trains', label: 'Train Management', icon: TrainFront },
+      { to: '/tracking', label: 'Live Train Tracking', icon: Radio },
+      { to: '/platforms', label: 'Station & Platforms', icon: Split },
+    ],
+  },
+  {
+    label: 'PASSENGER SERVICES',
+    items: [
+      { to: '/bookings', label: 'Passenger Bookings', icon: Ticket },
+      { to: '/scanner', label: 'Gate & QR Scanner', icon: QrCode },
+      { to: '/announcements', label: 'Alerts & Announcements', icon: Megaphone },
+    ],
+  },
+  {
+    label: 'ANALYTICS',
+    items: [
+      { to: '/reports', label: 'Operations Reports', icon: BarChart3 },
+      { to: '/events', label: 'Events & Audit', icon: Activity },
+    ],
+  },
+  {
+    label: 'ADMINISTRATION',
+    items: [
+      { to: '/settings', label: 'System Settings', icon: Settings },
+    ],
+  },
 ];
 
 const ROUTE_TITLES: Record<string, { title: string; subtitle: string; crumb: string }> = {
   '/': {
     title: 'Overview Dashboard',
     subtitle: 'Real-time MAHSR Corridor Telemetry & KPIs',
-    crumb: 'Overview Dashboard',
+    crumb: 'Command Centre / Overview Dashboard',
+  },
+  '/monitor': {
+    title: 'Live Operations',
+    subtitle: 'Active Services, Boarding Progress & Corridor Telemetry',
+    crumb: 'Command Centre / Live Operations',
   },
   '/trains': {
     title: 'Train Management',
     subtitle: 'Scheduled Bullet Train Fleet & Timetables',
-    crumb: 'Train Management',
+    crumb: 'Railway Operations / Train Management',
   },
   '/tracking': {
     title: 'Live Train Tracking',
     subtitle: 'Illustrative 12-Station Schematic Corridor Monitor',
-    crumb: 'Live Train Tracking',
+    crumb: 'Railway Operations / Live Train Tracking',
   },
   '/platforms': {
-    title: 'Platform Management',
+    title: 'Station & Platforms',
     subtitle: 'Authoritative Station Platform & Gate Control',
-    crumb: 'Platform Management',
+    crumb: 'Railway Operations / Station & Platforms',
   },
   '/bookings': {
     title: 'Passenger Bookings',
     subtitle: 'Booking Registry & Journey Lifecycle Status',
-    crumb: 'Passenger Bookings',
+    crumb: 'Passenger Services / Passenger Bookings',
   },
   '/scanner': {
-    title: 'QR Gate Scanner',
+    title: 'Gate & QR Scanner',
     subtitle: 'Cryptographic Boarding Validation Terminal',
-    crumb: 'QR Gate Scanner',
+    crumb: 'Passenger Services / Gate & QR Scanner',
   },
   '/announcements': {
     title: 'Alerts & Announcements',
     subtitle: 'Targeted Passenger Communications',
-    crumb: 'Alerts & Announcements',
-  },
-  '/monitor': {
-    title: 'Live Operations Monitor',
-    subtitle: 'Active Services, Boarding Progress & Simulator Telemetry',
-    crumb: 'Live Operations Monitor',
-  },
-  '/simulator': {
-    title: 'Simulator Dispatch Console',
-    subtitle: 'Central Backend Demo Clock & Delay Engine',
-    crumb: 'Live Operations Monitor / Simulator',
+    crumb: 'Passenger Services / Alerts & Announcements',
   },
   '/reports': {
     title: 'Operations Reports',
     subtitle: 'Adherence, Platform Utilization & Booking Analytics',
-    crumb: 'Operations Reports',
+    crumb: 'Analytics / Operations Reports',
   },
   '/events': {
     title: 'Events & Audit',
     subtitle: 'Persisted System & Operator Audit Trail',
-    crumb: 'Events & Audit',
+    crumb: 'Analytics / Events & Audit',
   },
   '/settings': {
     title: 'System Settings',
     subtitle: 'Operator Access, Sync Diagnostics & Corridor Info',
-    crumb: 'System Settings',
+    crumb: 'Administration / System Settings',
+  },
+  '/simulator': {
+    title: 'Simulation Centre',
+    subtitle: 'Centralized Backend Train Simulation, Clock Control & Scenario Engine',
+    crumb: 'Simulation Centre',
   },
 };
 
@@ -119,28 +156,29 @@ export const ShellLayout: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const location = useLocation();
 
+  const isAdmin = user?.role === 'OPERATIONS_ADMIN';
   const parts = location.pathname.split('/').filter(Boolean);
   const baseRoute = '/' + (parts[0] || '');
   const meta = ROUTE_TITLES[baseRoute] ?? {
     title: 'Train Operations Detail',
-    subtitle: 'MAHSR Connect Control Center',
-    crumb: 'Operations Detail',
+    subtitle: 'PRAVAHA Operations Control Centre',
+    crumb: 'Railway Operations / Train Detail',
   };
   const breadcrumbText =
     baseRoute === '/trains' && parts[1]
-      ? `MAHSR Connect / Train Management / Schedule #${parts[1]}`
-      : `MAHSR Connect / ${meta.crumb}`;
+      ? `PRAVAHA / Railway Operations / Train Management / Schedule #${parts[1]}`
+      : `PRAVAHA / ${meta.crumb}`;
 
   return (
     <div className="ops-shell">
       <aside className={`ops-sidebar ${collapsed ? 'collapsed' : ''}`}>
         <div className="ops-sidebar-header">
           <div className="ops-brand">
-            <div className="ops-brand-badge">MC</div>
+            <div className="ops-brand-badge">PR</div>
             {!collapsed ? (
               <div>
-                <div className="ops-brand-title">MAHSR CONNECT</div>
-                <div className="ops-brand-sub">HIGH-SPEED RAIL OPERATIONS</div>
+                <div className="ops-brand-title">PRAVAHA</div>
+                <div className="ops-brand-sub">MAHSR CONTROL CENTRE</div>
               </div>
             ) : null}
           </div>
@@ -156,22 +194,51 @@ export const ShellLayout: React.FC = () => {
         </div>
 
         <nav className="ops-nav" aria-label="Operations Modules">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) => `ops-nav-item ${isActive ? 'active' : ''}`}
-                title={collapsed ? item.label : undefined}
-              >
-                <Icon size={18} style={{ flexShrink: 0 }} />
-                {!collapsed ? <span>{item.label}</span> : null}
-              </NavLink>
-            );
-          })}
+          {NAV_GROUPS.map((group, idx) => (
+            <div key={group.label} className="ops-nav-group">
+              {collapsed ? (
+                idx > 0 ? <div className="ops-nav-group-divider" /> : null
+              ) : (
+                <div className="ops-nav-group-label">{group.label}</div>
+              )}
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) => `ops-nav-item ${isActive ? 'active' : ''}`}
+                    title={collapsed ? item.label : undefined}
+                  >
+                    <Icon size={18} style={{ flexShrink: 0 }} />
+                    {!collapsed ? <span>{item.label}</span> : null}
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
         </nav>
+
+        {isAdmin ? (
+          <div className="ops-sim-footer">
+            {!collapsed ? (
+              <div className="ops-nav-group-label" style={{ paddingLeft: 10, paddingBottom: 6 }}>
+                ENVIRONMENT CONTROL
+              </div>
+            ) : null}
+            <NavLink
+              to="/simulator"
+              className={({ isActive }) =>
+                `ops-nav-item ops-sim-nav-item ${isActive ? 'active' : ''}`
+              }
+              title={collapsed ? 'Simulation Centre' : undefined}
+            >
+              <Cpu size={18} style={{ flexShrink: 0 }} />
+              {!collapsed ? <span>Simulation Centre</span> : null}
+            </NavLink>
+          </div>
+        ) : null}
 
         <div style={{ padding: 12, borderTop: '1px solid var(--border-subtle)' }}>
           {!collapsed ? (
@@ -215,6 +282,13 @@ export const ShellLayout: React.FC = () => {
           </div>
 
           <div className="ops-topbar-right">
+            <span
+              className="sim-env-pill"
+              title="MAHSR train positions, schedules, and clocks run in a centralized simulated environment."
+            >
+              <FlaskConical size={12} color="var(--text-muted)" />
+              Simulated Env
+            </span>
             {isStale ? (
               <span
                 className="status-pill"

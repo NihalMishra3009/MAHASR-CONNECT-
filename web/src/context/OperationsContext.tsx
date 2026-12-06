@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import React, {
   createContext,
   useCallback,
@@ -25,6 +25,9 @@ interface OperationsContextValue {
   user: OperatorUser | null;
   accessDenied: boolean;
   stations: Station[];
+  stationsLoading: boolean;
+  stationsError: string | null;
+  refetchStations: () => void;
   isWsConnected: boolean;
   lastUpdateAt: string | null;
   isStale: boolean;
@@ -44,7 +47,6 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<OperatorUser | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
-  const [stations, setStations] = useState<Station[]>([]);
   const [isWsConnected, setIsWsConnected] = useState(false);
   const [lastUpdateAt, setLastUpdateAt] = useState<string | null>(null);
   const [isStale, setIsStale] = useState(false);
@@ -85,18 +87,25 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return () => opsApi.setUnauthorizedHandler(null);
   }, [signOut, pushToast]);
 
-  // Hydrate auth & 12-station configuration from shared backend
+  const stationsQuery = useQuery({
+    queryKey: ['ops', 'stations'],
+    queryFn: async () => {
+      const res = await opsApi.getStations();
+      return Array.isArray(res.stations) ? res.stations : [];
+    },
+    retry: 3,
+    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+  const stations = stationsQuery.data ?? [];
+
+  // Hydrate auth from persisted token on initial mount
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        try {
-          const stRes = await opsApi.getStations();
-          if (active) setStations(stRes.stations);
-        } catch {
-          // handled on pages if backend down
-        }
-
         const saved = localStorage.getItem(TOKEN_STORAGE_KEY);
         if (saved) {
           opsApi.setToken(saved);
@@ -185,7 +194,14 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setUser(res.user);
     setAccessDenied(res.user.role !== 'OPERATIONS_ADMIN');
     setLastUpdateAt(new Date().toISOString());
-  }, []);
+    if (!stationsQuery.data?.length) {
+      void stationsQuery.refetch();
+    }
+  }, [stationsQuery]);
+
+  const refetchStations = useCallback(() => {
+    void stationsQuery.refetch();
+  }, [stationsQuery]);
 
   return (
     <OperationsContext.Provider
@@ -195,6 +211,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         user,
         accessDenied,
         stations,
+        stationsLoading: stationsQuery.isLoading || stationsQuery.isFetching,
+        stationsError: stationsQuery.error ? (stationsQuery.error as Error).message : null,
+        refetchStations,
         isWsConnected,
         lastUpdateAt,
         isStale,

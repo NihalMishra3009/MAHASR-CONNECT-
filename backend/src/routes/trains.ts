@@ -174,7 +174,7 @@ router.get('/search', async (req, res, next) => {
         totalAvailableSeats: totalAvailable,
         meetsPassengerCount: totalAvailable >= parsed.passengers,
         isIllustrative: row.is_illustrative,
-        disclaimer: 'Illustrative schedule & sample fare for MAHSR Connect demonstration.',
+        disclaimer: 'Illustrative schedule & sample fare for PRAVAHA corridor demonstration.',
       });
     }
 

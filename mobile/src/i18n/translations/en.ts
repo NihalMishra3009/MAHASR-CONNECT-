@@ -1,7 +1,7 @@
 export const en = {
   common: {
-    appName: 'MAHSR CONNECT',
-    appTitleCase: 'MAHSR Connect',
+    appName: 'PRAVAHA',
+    appTitleCase: 'PRAVAHA',
     corridorFull: 'Mumbai–Ahmedabad High-Speed Rail',
     corridorShort: 'MAHSR CORRIDOR • 508 KM',
     back: 'Back',
@@ -47,12 +47,12 @@ export const en = {
   },
   splash: {
     corridorBadge: 'MUMBAI BKC ↔ SABARMATI • 508 KM',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'Mumbai–Ahmedabad High-Speed Rail',
   },
   welcome: {
     corridorBadge: 'MUMBAI BKC ↔ SABARMATI • 12 STATIONS',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'Mumbai–Ahmedabad High-Speed Rail',
     supportingText: 'Plan, book, navigate stations, board and track your journey.',
     preferredLanguage: 'Select Language',
@@ -142,7 +142,7 @@ export const en = {
     hubsVal: '12 Hubs',
     hubsLabel: 'Mumbai BKC to Sabarmati',
     illustrativeNote:
-      'Timetables and fares shown in MAHSR Connect are illustrative demonstration data only.',
+      'Timetables and fares shown in PRAVAHA are illustrative demonstration data only.',
     selectDeparture: 'Select Departure Station',
     selectArrival: 'Select Arrival Station',
     notificationsA11y: 'Open notifications',
@@ -171,7 +171,7 @@ export const en = {
     intermediateOne: '1 intermediate stop',
     intermediateMany: '{{count}} intermediate stops',
     seatsCount: '{{count}} seats',
-    disclaimer: 'All fares and schedules shown are illustrative sample data for MAHSR Connect.',
+    disclaimer: 'All fares and schedules shown are illustrative sample data for PRAVAHA.',
   },
   trainDetails: {
     subtitle: '{{name}}',
@@ -281,7 +281,7 @@ export const en = {
   },
   qrTicket: {
     title: 'Digital QR Ticket',
-    brandTag: 'MAHSR CONNECT PASS',
+    brandTag: 'PRAVAHA PASS',
     signedHint: 'HMAC-SHA256 Signed Payload • {{ref}}',
     dateLabel: 'DATE',
     platformLabel: 'PLATFORM',
@@ -476,7 +476,7 @@ export const en = {
       },
       JOURNEY_COMPLETED: {
         title: 'Arrived at {{dest}}',
-        body: 'Thank you for riding MAHSR Connect on Train {{train}}. Your journey is now complete.',
+        body: 'Thank you for riding PRAVAHA on Train {{train}}. Your journey is now complete.',
       },
     },
     delayReasons: {
@@ -510,10 +510,10 @@ export const en = {
     helpTitle: 'MAHSR Passenger Assistance',
     helpBody:
       'For station wheelchair escorts, lost baggage, or platform guidance along the 12-station Mumbai–Ahmedabad corridor, tap "Request Assistance" in Station Navigation or contact Station Control Desk.',
-    aboutApp: 'About MAHSR Connect',
-    aboutTitle: 'About MAHSR Connect',
+    aboutApp: 'About PRAVAHA',
+    aboutTitle: 'About PRAVAHA',
     aboutBody:
-      'MAHSR Connect v1.0.0\n\nIntegrated digital passenger platform for the Mumbai–Ahmedabad High-Speed Rail corridor. Timetables, fares, and station layouts shown are illustrative demonstration data.',
+      'PRAVAHA v1.0.0\n\nIntegrated digital passenger platform for the Mumbai–Ahmedabad High-Speed Rail corridor. Timetables, fares, and station layouts shown are illustrative demonstration data.',
     signOutBtn: 'Sign Out',
     saveFailed: 'Save Failed',
   },

@@ -2,8 +2,8 @@ import type { TranslationSchema } from './en';
 
 export const hi: TranslationSchema = {
   common: {
-    appName: 'MAHSR CONNECT',
-    appTitleCase: 'MAHSR Connect',
+    appName: 'PRAVAHA',
+    appTitleCase: 'PRAVAHA',
     corridorFull: 'मुंबई–अहमदाबाद हाई-स्पीड रेल',
     corridorShort: 'MAHSR कॉरिडोर • 508 किमी',
     back: 'वापस',
@@ -49,12 +49,12 @@ export const hi: TranslationSchema = {
   },
   splash: {
     corridorBadge: 'मुंबई BKC ↔ साबरमती • 508 किमी',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'मुंबई–अहमदाबाद हाई-स्पीड रेल',
   },
   welcome: {
     corridorBadge: 'मुंबई BKC ↔ साबरमती • 12 स्टेशन',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'मुंबई–अहमदाबाद हाई-स्पीड रेल',
     supportingText: 'योजना बनाएं, टिकट बुक करें, स्टेशन मार्गदर्शन पाएं, बोर्ड करें और अपनी यात्रा ट्रैक करें।',
     preferredLanguage: 'भाषा चुनें',
@@ -142,7 +142,7 @@ export const hi: TranslationSchema = {
     designSpeedLabel: 'डिज़ाइन परिचालन गति',
     hubsVal: '12 हब',
     hubsLabel: 'मुंबई BKC से साबरमती',
-    illustrativeNote: 'MAHSR Connect में दिखाए गए समय-सारणी और किराए केवल उदाहरणात्मक प्रदर्शन डेटा हैं।',
+    illustrativeNote: 'PRAVAHA में दिखाए गए समय-सारणी और किराए केवल उदाहरणात्मक प्रदर्शन डेटा हैं।',
     selectDeparture: 'प्रस्थान स्टेशन चुनें',
     selectArrival: 'गंतव्य स्टेशन चुनें',
     notificationsA11y: 'सूचनाएं खोलें',
@@ -171,7 +171,7 @@ export const hi: TranslationSchema = {
     intermediateOne: '1 मध्यवर्ती स्टॉप',
     intermediateMany: '{{count}} मध्यवर्ती स्टॉप',
     seatsCount: '{{count}} सीटें',
-    disclaimer: 'दिखाए गए सभी किराए और समय-सारणी MAHSR Connect के लिए उदाहरणात्मक नमूना डेटा हैं।',
+    disclaimer: 'दिखाए गए सभी किराए और समय-सारणी PRAVAHA के लिए उदाहरणात्मक नमूना डेटा हैं।',
   },
   trainDetails: {
     subtitle: '{{name}}',
@@ -280,7 +280,7 @@ export const hi: TranslationSchema = {
   },
   qrTicket: {
     title: 'डिजिटल QR टिकट',
-    brandTag: 'MAHSR CONNECT पास',
+    brandTag: 'PRAVAHA पास',
     signedHint: 'HMAC-SHA256 हस्ताक्षरित पेलोड • {{ref}}',
     dateLabel: 'तिथि',
     platformLabel: 'प्लेटफ़ॉर्म',
@@ -469,7 +469,7 @@ export const hi: TranslationSchema = {
       },
       JOURNEY_COMPLETED: {
         title: '{{dest}} पहुँच गए',
-        body: 'ट्रेन {{train}} पर MAHSR Connect के साथ यात्रा करने के लिए धन्यवाद। आपकी यात्रा अब पूर्ण हो गई है।',
+        body: 'ट्रेन {{train}} पर PRAVAHA के साथ यात्रा करने के लिए धन्यवाद। आपकी यात्रा अब पूर्ण हो गई है।',
       },
     },
     delayReasons: {
@@ -503,10 +503,10 @@ export const hi: TranslationSchema = {
     helpTitle: 'MAHSR यात्री सहायता',
     helpBody:
       '12-स्टेशन मुंबई–अहमदाबाद कॉरिडोर पर व्हीलचेयर एस्कॉर्ट, खोया सामान या प्लेटफ़ॉर्म मार्गदर्शन के लिए स्टेशन नेविगेशन में "सहायता का अनुरोध करें" दबाएं।',
-    aboutApp: 'MAHSR Connect के बारे में',
-    aboutTitle: 'MAHSR Connect के बारे में',
+    aboutApp: 'PRAVAHA के बारे में',
+    aboutTitle: 'PRAVAHA के बारे में',
     aboutBody:
-      'MAHSR Connect v1.0.0\n\nमुंबई–अहमदाबाद हाई-स्पीड रेल कॉरिडोर के लिए एकीकृत डिजिटल यात्री प्लेटफ़ॉर्म। दिखाई गई समय-सारणी, किराए और स्टेशन मानचित्र उदाहरणात्मक प्रदर्शन डेटा हैं।',
+      'PRAVAHA v1.0.0\n\nमुंबई–अहमदाबाद हाई-स्पीड रेल कॉरिडोर के लिए एकीकृत डिजिटल यात्री प्लेटफ़ॉर्म। दिखाई गई समय-सारणी, किराए और स्टेशन मानचित्र उदाहरणात्मक प्रदर्शन डेटा हैं।',
     signOutBtn: 'साइन आउट करें',
     saveFailed: 'सहेजना विफल',
   },

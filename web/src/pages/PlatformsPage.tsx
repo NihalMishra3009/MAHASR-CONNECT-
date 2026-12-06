@@ -11,9 +11,9 @@ import { opsApi } from '../services/apiClient';
 export const PlatformsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { stations, pushToast } = useOperations();
+  const { stations, stationsLoading, stationsError, refetchStations, pushToast } = useOperations();
 
-  const initialStation = searchParams.get('station') || stations[0]?.code || 'MUM';
+  const initialStation = searchParams.get('station')?.toUpperCase() || stations[0]?.code || 'MUM';
   const [stationCode, setStationCode] = useState(initialStation);
   const [selectedScheduleId, setSelectedScheduleId] = useState<number>(0);
   const [newPlatform, setNewPlatform] = useState<number>(2);
@@ -22,9 +22,20 @@ export const PlatformsPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    const param = searchParams.get('station');
-    if (param && param !== stationCode) setStationCode(param);
+    const param = searchParams.get('station')?.toUpperCase();
+    if (param && param !== stationCode) {
+      setStationCode(param);
+      setNewGate('');
+    }
   }, [searchParams, stationCode]);
+
+  useEffect(() => {
+    if (stations.length > 0 && !stations.some((s) => s.code === stationCode)) {
+      const fallbackCode = stations[0].code;
+      setStationCode(fallbackCode);
+      setSearchParams({ station: fallbackCode }, { replace: true });
+    }
+  }, [stations, stationCode, setSearchParams]);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['ops', 'platforms', stationCode],
@@ -43,6 +54,23 @@ export const PlatformsPage: React.FC = () => {
   }, [data?.stationTrains]);
 
   const selectedTrain = data?.stationTrains.find((t) => t.scheduleId === selectedScheduleId);
+  const selectedTrainId = selectedTrain?.scheduleId;
+  const selectedTrainPlatform = selectedTrain?.platformNumber;
+  const stationPlatformCount = data?.station?.platformCount;
+
+  useEffect(() => {
+    const maxPf = stationPlatformCount ?? 4;
+    if (selectedTrainPlatform !== undefined) {
+      setNewPlatform((prev) => {
+        if (prev >= 1 && prev <= maxPf && prev !== selectedTrainPlatform) {
+          return prev;
+        }
+        return selectedTrainPlatform === 1 && maxPf >= 2 ? 2 : 1;
+      });
+    } else {
+      setNewPlatform((prev) => (prev > maxPf || prev < 1 ? 1 : prev));
+    }
+  }, [stationCode, stationPlatformCount, selectedTrainId, selectedTrainPlatform]);
 
   const assignMutation = useMutation({
     mutationFn: () =>
@@ -129,25 +157,50 @@ export const PlatformsPage: React.FC = () => {
       >
         <div>
           <span className="field-label" style={{ marginBottom: 4 }}>
-            Select MAHSR Corridor Station
+            Select MAHSR Corridor Station ({stations.length} Stations)
           </span>
-          <select
-            className="select"
-            style={{ width: 280 }}
-            value={stationCode}
-            onChange={(e) => {
-              const code = e.target.value;
-              setStationCode(code);
-              setSearchParams({ station: code });
-              setFormError(null);
-            }}
-          >
-            {stations.map((st) => (
-              <option key={st.code} value={st.code}>
-                {String(st.sequenceOrder).padStart(2, '0')} — {st.name} ({st.code})
-              </option>
-            ))}
-          </select>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <select
+              aria-label="Select MAHSR Corridor Station"
+              className="select"
+              style={{ width: 280 }}
+              value={stationCode}
+              disabled={stations.length === 0 && !data?.station}
+              onChange={(e) => {
+                const code = e.target.value;
+                setStationCode(code);
+                setSearchParams({ station: code });
+                setNewGate('');
+                setFormError(null);
+              }}
+            >
+              {stations.length > 0 ? (
+                stations.map((st) => (
+                  <option key={st.code} value={st.code}>
+                    {String(st.sequenceOrder).padStart(2, '0')} — {st.name} ({st.code})
+                  </option>
+                ))
+              ) : data?.station ? (
+                <option value={data.station.code}>
+                  {data.station.name} ({data.station.code})
+                </option>
+              ) : (
+                <option value="">
+                  {stationsLoading ? 'Loading MAHSR stations…' : 'No stations loaded'}
+                </option>
+              )}
+            </select>
+            {stations.length === 0 ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={refetchStations}
+                disabled={stationsLoading}
+              >
+                {stationsLoading ? 'Loading…' : stationsError ? 'Retry Stations' : 'Reload'}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {data?.station ? (
@@ -225,7 +278,7 @@ export const PlatformsPage: React.FC = () => {
                       </div>
                       <div style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>{active.trainName}</div>
                       <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                        Dep {active.departureTime} • {active.bookingCount} booking(s)
+                        Gate {active.gate} • Dep {active.departureTime} • {active.bookingCount} booking(s)
                       </div>
                     </div>
 

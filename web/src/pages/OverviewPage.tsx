@@ -87,7 +87,7 @@ export const OverviewPage: React.FC = () => {
       <section className="hero-showcase" aria-label="MAHSR Corridor Hero">
         <img
           src={bulletTrainHero}
-          alt="MAHSR Connect High-Speed Bullet Train on elevated corridor"
+          alt="PRAVAHA High-Speed Bullet Train on MAHSR elevated corridor"
           className="hero-showcase-img"
         />
         <div className="hero-showcase-scrim" />
@@ -98,7 +98,7 @@ export const OverviewPage: React.FC = () => {
               <span>MUMBAI BKC ↔ SABARMATI • 508 KM HIGH-SPEED CORRIDOR</span>
             </div>
             <h1 className="hero-showcase-title">
-              MAHSR Connect Control Center
+              PRAVAHA Operations Control Centre
             </h1>
             <p className="hero-showcase-subtitle">
               Unified live dispatch for {kpis.totalScheduledTrains} corridor bullet trains — coordinating train status, station platforms, digital QR boarding, and real-time passenger updates.

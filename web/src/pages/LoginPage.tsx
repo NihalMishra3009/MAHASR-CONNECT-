@@ -72,7 +72,7 @@ export const LoginPage: React.FC = () => {
         <div className="login-hero-panel">
           <img
             src={bulletTrainHero}
-            alt="MAHSR Connect High-Speed Bullet Train on elevated corridor"
+            alt="PRAVAHA High-Speed Bullet Train on MAHSR elevated corridor"
           />
           <div className="login-hero-scrim" />
           <div className="login-hero-copy">
@@ -106,10 +106,10 @@ export const LoginPage: React.FC = () => {
             </div>
             <div>
               <h1 style={{ fontSize: 18, fontWeight: 800, letterSpacing: '0.03em' }}>
-                MAHSR CONNECT
+                PRAVAHA
               </h1>
               <p style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 700, letterSpacing: '0.06em' }}>
-                HIGH-SPEED RAIL OPERATIONS
+                MAHSR OPERATIONS CONTROL
               </p>
             </div>
           </div>
