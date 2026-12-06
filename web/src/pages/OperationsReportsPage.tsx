@@ -260,19 +260,19 @@ export const OperationsReportsPage: React.FC = () => {
           <div style={{ width: '100%', height: 240 }}>
             <ResponsiveContainer>
               <BarChart data={stats.trainChart}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e3549" />
-                <XAxis dataKey="name" stroke="#9aaab8" fontSize={11} />
-                <YAxis stroke="#9aaab8" fontSize={11} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EF" />
+                <XAxis dataKey="name" stroke="#5F647D" fontSize={11} />
+                <YAxis stroke="#5F647D" fontSize={11} />
                 <Tooltip
                   contentStyle={{
-                    background: '#203448',
-                    border: '1px solid #2c4b66',
+                    background: '#FFFFFF',
+                    border: '1px solid #E5E7EF',
                     borderRadius: 8,
-                    color: '#f0f4f8',
+                    color: '#101035',
                   }}
                 />
-                <Bar dataKey="progressPct" name="Progress %" fill="#69d6b0" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="delayMin" name="Delay (min)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="progressPct" name="Progress %" fill="#30229E" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="delayMin" name="Delay (min)" fill="#92400E" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -293,18 +293,18 @@ export const OperationsReportsPage: React.FC = () => {
             <div style={{ width: '100%', height: 240 }}>
               <ResponsiveContainer>
                 <BarChart data={stats.stateChart}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e3549" />
-                  <XAxis dataKey="state" stroke="#9aaab8" fontSize={10} />
-                  <YAxis stroke="#9aaab8" fontSize={11} allowDecimals={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EF" />
+                  <XAxis dataKey="state" stroke="#5F647D" fontSize={10} />
+                  <YAxis stroke="#5F647D" fontSize={11} allowDecimals={false} />
                   <Tooltip
                     contentStyle={{
-                      background: '#203448',
-                      border: '1px solid #2c4b66',
+                      background: '#FFFFFF',
+                      border: '1px solid #E5E7EF',
                       borderRadius: 8,
-                      color: '#f0f4f8',
+                      color: '#101035',
                     }}
                   />
-                  <Bar dataKey="count" name="Bookings" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name="Bookings" fill="#3045EE" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
@@ -22,7 +23,7 @@ import {
 } from '../constants/journeyStates';
 import { useApp } from '../context/AppContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { BRAND_GRADIENT, COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 type JourneyNav = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'JourneyTab'>,
@@ -105,7 +106,7 @@ export const LiveJourneyScreen: React.FC = () => {
             onPress={() =>
               navigation.navigate('QrTicket', { bookingId: activeBooking.id })
             }
-            icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
+            icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.onPrimary} />}
           />
           <AppButton
             title={t('liveJourney.platformStatusBtn')}
@@ -181,8 +182,15 @@ export const LiveJourneyScreen: React.FC = () => {
           </View>
           <View style={styles.trackRail}>
             <Animated.View style={[styles.trackFill, progressFillStyle]}>
+              <LinearGradient
+                colors={[...BRAND_GRADIENT.colors]}
+                locations={[...BRAND_GRADIENT.locations]}
+                start={BRAND_GRADIENT.start}
+                end={BRAND_GRADIENT.end}
+                style={StyleSheet.absoluteFill}
+              />
               <View style={styles.trainBeacon}>
-                <Ionicons name="flash" size={11} color={COLORS.bg} />
+                <Ionicons name="flash" size={11} color={COLORS.primary} />
               </View>
             </Animated.View>
           </View>

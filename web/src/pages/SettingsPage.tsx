@@ -156,7 +156,7 @@ export const SettingsPage: React.FC = () => {
             <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
               <ShieldCheck size={15} color="var(--accent)" style={{ marginTop: 2, flexShrink: 0 }} />
               <span>
-                <strong>MAHSR Connect Operations Portal:</strong> Shared PostgreSQL database, central train simulator, Socket.IO event bus, and HMAC-SHA256 QR validation synchronized with the Passenger Mobile App.
+                <strong>PRAVAHA Operations Portal:</strong> Shared PostgreSQL database, central train simulator, Socket.IO event bus, and HMAC-SHA256 QR validation synchronized with the Passenger Mobile App.
               </span>
             </div>
           </div>

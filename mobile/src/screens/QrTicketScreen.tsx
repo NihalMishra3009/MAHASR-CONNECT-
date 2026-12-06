@@ -181,19 +181,20 @@ export const QrTicketScreen: React.FC = () => {
       {validationResult ? (
         <AppCard
           style={{
-            borderColor: validationResult.valid ? COLORS.accent : COLORS.error,
+            borderColor: validationResult.valid ? COLORS.success : COLORS.error,
+            backgroundColor: validationResult.valid ? COLORS.successMuted : COLORS.errorMuted,
           }}
         >
           <View style={styles.valRow}>
             <Ionicons
               name={validationResult.valid ? 'shield-checkmark' : 'alert-circle'}
               size={22}
-              color={validationResult.valid ? COLORS.accent : COLORS.error}
+              color={validationResult.valid ? COLORS.success : COLORS.error}
             />
             <Text
               style={[
                 styles.valText,
-                { color: validationResult.valid ? COLORS.accent : COLORS.error },
+                { color: validationResult.valid ? COLORS.success : COLORS.error },
               ]}
             >
               {validationResult.message}
@@ -216,13 +217,13 @@ export const QrTicketScreen: React.FC = () => {
         <AppButton
           title={t('qrTicket.openLiveBtn')}
           onPress={() => navigation.navigate('MainTabs', { screen: 'JourneyTab' })}
-          icon={<Ionicons name="navigate-outline" size={18} color={COLORS.bg} />}
+          icon={<Ionicons name="navigate-outline" size={18} color={COLORS.onPrimary} />}
         />
       ) : (
         <AppButton
           title={t('qrTicket.goBoardingBtn')}
           onPress={() => navigation.navigate('PlatformBoarding', { bookingId: booking.id })}
-          icon={<Ionicons name="enter-outline" size={18} color={COLORS.bg} />}
+          icon={<Ionicons name="enter-outline" size={18} color={COLORS.onPrimary} />}
         />
       )}
     </ScreenContainer>

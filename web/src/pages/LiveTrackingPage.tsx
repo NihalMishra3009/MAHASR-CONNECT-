@@ -115,7 +115,7 @@ export const LiveTrackingPage: React.FC = () => {
                               ? 'var(--accent)'
                               : 'var(--status-boarding)',
                             color: 'var(--bg-primary)',
-                            border: isSel ? '2px solid #fff' : '1px solid var(--bg-primary)',
+                            border: isSel ? '2px solid var(--text-primary)' : '1px solid #ffffff',
                             borderRadius: 999,
                             padding: '4px 9px',
                             fontSize: 11,
@@ -126,7 +126,7 @@ export const LiveTrackingPage: React.FC = () => {
                             cursor: 'pointer',
                             transition: 'left 550ms ease-out',
                             zIndex: isSel ? 12 : 6,
-                            boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
+                            boxShadow: '0 4px 12px rgba(16, 16, 53, 0.22)',
                           }}
                         >
                           <TrainFront size={12} />
@@ -236,7 +236,7 @@ export const LiveTrackingPage: React.FC = () => {
                               ? 'var(--accent)'
                               : 'var(--status-boarding)',
                             color: 'var(--bg-primary)',
-                            border: isSel ? '2px solid #fff' : '1px solid var(--bg-primary)',
+                            border: isSel ? '2px solid var(--text-primary)' : '1px solid #ffffff',
                             borderRadius: 999,
                             padding: '4px 9px',
                             fontSize: 11,
@@ -247,7 +247,7 @@ export const LiveTrackingPage: React.FC = () => {
                             cursor: 'pointer',
                             transition: 'left 550ms ease-out',
                             zIndex: isSel ? 12 : 6,
-                            boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
+                            boxShadow: '0 4px 12px rgba(16, 16, 53, 0.22)',
                           }}
                         >
                           <span className="mono">{t.trainNumber}</span>

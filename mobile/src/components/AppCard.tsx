@@ -70,6 +70,7 @@ const styles = StyleSheet.create({
   elevated: {
     backgroundColor: COLORS.elevated,
     borderColor: COLORS.border,
+    ...SHADOWS.elevated,
   },
   highlighted: {
     borderColor: COLORS.accentBorder,

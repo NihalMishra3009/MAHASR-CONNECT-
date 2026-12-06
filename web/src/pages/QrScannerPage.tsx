@@ -651,9 +651,9 @@ export const QrScannerPage: React.FC = () => {
                     position: 'absolute',
                     width: 210,
                     height: 210,
-                    border: `2px solid ${cameraStatus === 'holding' ? 'var(--status-ontime)' : 'var(--accent)'}`,
+                    border: `2px solid ${cameraStatus === 'holding' ? 'var(--accent-mint)' : 'var(--brand-cyan)'}`,
                     borderRadius: 16,
-                    boxShadow: '0 0 0 9999px rgba(9,14,22,0.45)',
+                    boxShadow: '0 0 0 9999px rgba(16, 16, 53, 0.45)',
                     pointerEvents: 'none',
                   }}
                 />
@@ -667,8 +667,8 @@ export const QrScannerPage: React.FC = () => {
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     fontSize: 11.5,
-                    color: 'var(--text-primary)',
-                    background: 'rgba(9,14,22,0.78)',
+                    color: '#FFFFFF',
+                    background: 'rgba(16, 16, 53, 0.84)',
                     padding: '6px 10px',
                     borderRadius: 8,
                     pointerEvents: 'none',
@@ -679,7 +679,7 @@ export const QrScannerPage: React.FC = () => {
                       ? 'QR detected — remove ticket or tap "Scan Next"'
                       : 'Align passenger phone QR inside the frame'}
                   </span>
-                  <span className="mono" style={{ color: 'var(--accent)' }}>
+                  <span className="mono" style={{ color: 'var(--brand-cyan)' }}>
                     {[streamResolution, decoderEngine].filter(Boolean).join(' • ') || 'Active'}
                   </span>
                 </div>

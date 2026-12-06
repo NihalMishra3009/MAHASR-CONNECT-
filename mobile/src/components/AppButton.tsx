@@ -93,7 +93,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'primary' ? COLORS.bg : COLORS.accent}
+          color={variant === 'primary' ? COLORS.onPrimary : COLORS.primary}
         />
       ) : (
         <>
@@ -124,17 +124,16 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
   },
   primaryBg: {
-    backgroundColor: COLORS.accent,
+    backgroundColor: COLORS.primary,
   },
   secondaryBg: {
-    backgroundColor: COLORS.elevated,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.primary,
   },
   ghostBg: {
     backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
+    borderWidth: 0,
   },
   dangerBg: {
     backgroundColor: COLORS.errorMuted,
@@ -148,11 +147,11 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.h3,
   },
   primaryText: {
-    color: COLORS.bg,
+    color: COLORS.onPrimary,
     fontWeight: '700',
   },
   secondaryText: {
-    color: COLORS.textPrimary,
+    color: COLORS.primary,
   },
   dangerText: {
     color: COLORS.error,

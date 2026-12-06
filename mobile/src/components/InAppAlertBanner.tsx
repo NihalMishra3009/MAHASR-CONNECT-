@@ -37,7 +37,7 @@ export const InAppAlertBanner: React.FC<{ onPress?: () => void }> = ({ onPress }
         style={styles.banner}
       >
         <View style={styles.iconWrap}>
-          <Ionicons name="notifications" size={18} color={COLORS.bg} />
+          <Ionicons name="notifications" size={18} color={COLORS.onPrimary} />
         </View>
         <View style={styles.body}>
           <Text style={styles.title} numberOfLines={1}>
@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    backgroundColor: COLORS.elevated,
+    backgroundColor: COLORS.bg,
     borderRadius: RADII.lg,
     borderWidth: 1,
     borderColor: COLORS.accentBorder,
@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: COLORS.accent,
+    backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },

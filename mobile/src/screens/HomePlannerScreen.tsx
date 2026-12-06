@@ -3,6 +3,7 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -114,18 +115,29 @@ export const HomePlannerScreen: React.FC = () => {
     <ScreenContainer>
       {/* Top Greeting & Notification Trigger */}
       <View style={styles.topRow}>
-        <View style={styles.flex}>
-          <Text style={styles.greetingLabel}>{t('common.corridorShort')}</Text>
-          <Text style={styles.greetingTitle} numberOfLines={1}>
-            {t('home.hello', { name: passengerFirstName })}
-          </Text>
+        <View style={[styles.flex, styles.topBrandRow]}>
+          <View style={styles.topLogoBadge}>
+            <Image
+              source={require('../../assets/images/pravaha-logo.jpeg')}
+              style={styles.topLogoImg}
+              contentFit="contain"
+            />
+          </View>
+          <View style={styles.flex}>
+            <Text style={styles.greetingLabel}>
+              {t('common.appName')} • {t('common.corridorShort')}
+            </Text>
+            <Text style={styles.greetingTitle} numberOfLines={1}>
+              {t('home.hello', { name: passengerFirstName })}
+            </Text>
+          </View>
         </View>
         <View style={styles.topActions}>
           <View style={styles.syncPill}>
             <View
               style={[
                 styles.syncDot,
-                { backgroundColor: isRealtimeConnected ? COLORS.accent : COLORS.warning },
+                { backgroundColor: isRealtimeConnected ? COLORS.success : COLORS.warning },
               ]}
             />
             <Text style={styles.syncText}>
@@ -184,7 +196,7 @@ export const HomePlannerScreen: React.FC = () => {
             accessibilityRole="button"
             accessibilityLabel={t('home.swapA11y')}
           >
-            <Ionicons name="swap-vertical" size={18} color={COLORS.bg} />
+            <Ionicons name="swap-vertical" size={18} color={COLORS.onPrimary} />
           </Pressable>
 
           <Pressable
@@ -270,7 +282,7 @@ export const HomePlannerScreen: React.FC = () => {
         <AppButton
           title={t('home.searchBtn')}
           onPress={() => void handleSearch()}
-          icon={<Ionicons name="search" size={18} color={COLORS.bg} />}
+          icon={<Ionicons name="search" size={18} color={COLORS.onPrimary} />}
         />
       </AppCard>
 
@@ -433,6 +445,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  topBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  topLogoBadge: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  topLogoImg: {
+    height: 28,
+    width: 42,
   },
   greetingLabel: {
     ...TYPOGRAPHY.micro,
@@ -494,7 +524,7 @@ const styles = StyleSheet.create({
   bellBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: COLORS.bg,
+    color: COLORS.onPrimary,
   },
   plannerCard: {
     gap: SPACING.lg,

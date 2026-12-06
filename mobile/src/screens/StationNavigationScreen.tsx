@@ -199,7 +199,8 @@ export const StationNavigationScreen: React.FC = () => {
                 <Text
                   style={[
                     styles.stepPillText,
-                    (isCurrent || isDone) && styles.stepPillTextActive,
+                    isCurrent && styles.stepPillTextActive,
+                    isDone && styles.stepPillTextDone,
                   ]}
                 >
                   {t(`stationNav.steps.${st.key}.short`)}
@@ -252,16 +253,16 @@ export const StationNavigationScreen: React.FC = () => {
         <View style={styles.svgBox}>
           <Svg width="100%" height={190} viewBox="0 0 360 190">
             {/* Concourse & Platform Zones */}
-            <Rect x={12} y={18} width={336} height={68} rx={10} fill="#142333" stroke="#253D52" strokeWidth={1.5} />
-            <SvgText x={22} y={36} fill="#9AAAB8" fontSize={10} fontWeight="bold">
+            <Rect x={12} y={18} width={336} height={68} rx={10} fill={COLORS.bgSecondary} stroke={COLORS.border} strokeWidth={1.5} />
+            <SvgText x={22} y={36} fill={COLORS.textSecondary} fontSize={10} fontWeight="bold">
               {t('stationNav.mapPlatformLabel', {
                 platform: targetPlatform,
                 gate: targetGate,
               })}
             </SvgText>
 
-            <Rect x={12} y={96} width={336} height={78} rx={10} fill="#101C2A" stroke="#253D52" strokeWidth={1.5} />
-            <SvgText x={22} y={114} fill="#9AAAB8" fontSize={10} fontWeight="bold">
+            <Rect x={12} y={96} width={336} height={78} rx={10} fill={COLORS.bg} stroke={COLORS.border} strokeWidth={1.5} />
+            <SvgText x={22} y={114} fill={COLORS.textSecondary} fontSize={10} fontWeight="bold">
               {t('stationNav.mapConcourseLabel')}
             </SvgText>
 
@@ -277,7 +278,7 @@ export const StationNavigationScreen: React.FC = () => {
                   y1={st.coord.y}
                   x2={next.coord.x}
                   y2={next.coord.y}
-                  stroke={activeSeg ? '#69D6B0' : '#35516B'}
+                  stroke={activeSeg ? COLORS.primary : COLORS.controlBorder}
                   strokeWidth={activeSeg ? 3 : 2}
                   strokeDasharray={stepFreeOnly ? '4,3' : undefined}
                 />
@@ -285,8 +286,8 @@ export const StationNavigationScreen: React.FC = () => {
             })}
 
             {/* Lift Marker */}
-            <Rect x={156} y={92} width={44} height={18} rx={4} fill="#203448" stroke="#5AB2F7" strokeWidth={1} />
-            <SvgText x={178} y={104} fill="#5AB2F7" fontSize={9} fontWeight="bold" textAnchor="middle">
+            <Rect x={156} y={92} width={44} height={18} rx={4} fill={COLORS.surfaceTint} stroke={COLORS.brandBlue} strokeWidth={1} />
+            <SvgText x={178} y={104} fill={COLORS.primary} fontSize={9} fontWeight="bold" textAnchor="middle">
               {t('stationNav.mapLifts')}
             </SvgText>
 
@@ -300,14 +301,14 @@ export const StationNavigationScreen: React.FC = () => {
                     cx={st.coord.x}
                     cy={st.coord.y}
                     r={isCurrent ? 9 : 6}
-                    fill={isCurrent ? '#69D6B0' : isDest ? '#F5B041' : '#203448'}
-                    stroke={isCurrent ? '#FFFFFF' : '#69D6B0'}
+                    fill={isCurrent ? COLORS.primary : isDest ? COLORS.brandCyan : COLORS.surfaceTint}
+                    stroke={isCurrent ? COLORS.textPrimary : COLORS.primary}
                     strokeWidth={isCurrent ? 2 : 1}
                   />
                   <SvgText
                     x={st.coord.x}
                     y={st.coord.y + 18}
-                    fill={isCurrent ? '#69D6B0' : '#9AAAB8'}
+                    fill={isCurrent ? COLORS.primary : COLORS.textSecondary}
                     fontSize={8}
                     fontWeight="bold"
                     textAnchor="middle"
@@ -432,7 +433,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warningMuted,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: 'rgba(245,176,65,0.4)',
+    borderColor: COLORS.warning,
     padding: SPACING.md,
   },
   protoText: {
@@ -477,7 +478,10 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   stepPillTextActive: {
-    color: COLORS.bg,
+    color: COLORS.onPrimary,
+  },
+  stepPillTextDone: {
+    color: COLORS.primary,
   },
   instructionBox: {
     backgroundColor: COLORS.bgSecondary,

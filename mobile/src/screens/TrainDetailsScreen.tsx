@@ -51,11 +51,15 @@ export const TrainDetailsScreen: React.FC = () => {
           contentFit="cover"
         />
         <LinearGradient
-          colors={['rgba(9,14,22,0.2)', 'rgba(9,14,22,0.92)']}
+          colors={['rgba(16,16,53,0.18)', 'rgba(16,16,53,0.92)']}
           style={styles.heroGrad}
         />
         <View style={styles.heroBody}>
-          <StatusBadge label={`${train.maxSpeedKmh} ${t('common.kmh')} • ${serviceBadgeLabel}`} />
+          <StatusBadge
+            label={`${train.maxSpeedKmh} ${t('common.kmh')} • ${serviceBadgeLabel}`}
+            color={COLORS.primary}
+            backgroundColor={COLORS.bg}
+          />
           <Text style={styles.heroRoute}>
             {originDisplay} → {destDisplay}
           </Text>
@@ -160,7 +164,7 @@ export const TrainDetailsScreen: React.FC = () => {
             initialClass: selectedClass,
           })
         }
-        icon={<Ionicons name="grid-outline" size={18} color={COLORS.bg} />}
+        icon={<Ionicons name="grid-outline" size={18} color={COLORS.onPrimary} />}
       />
     </ScreenContainer>
   );
@@ -187,11 +191,11 @@ const styles = StyleSheet.create({
   },
   heroRoute: {
     ...TYPOGRAPHY.h2,
-    color: COLORS.textPrimary,
+    color: COLORS.white,
   },
   heroMeta: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.textSecondary,
+    color: 'rgba(255,255,255,0.88)',
   },
   section: {
     gap: SPACING.sm,
@@ -210,8 +214,8 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   classCardActive: {
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.elevated,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surfaceTint,
   },
   classTop: {
     flexDirection: 'row',

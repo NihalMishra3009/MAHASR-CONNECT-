@@ -105,14 +105,20 @@ export const PlatformBoardingScreen: React.FC = () => {
           contentFit="cover"
         />
         <LinearGradient
-          colors={['rgba(9,14,22,0.15)', 'rgba(9,14,22,0.92)']}
+          colors={['rgba(16,16,53,0.18)', 'rgba(16,16,53,0.92)']}
           style={styles.heroGrad}
         />
         <View style={styles.heroContent}>
           <StatusBadge
             label={t('platformBoarding.boardingLabel', { status: localizedBoardingStatus })}
             color={boardingColor}
-            backgroundColor={COLORS.bgSecondary}
+            backgroundColor={
+              boardingStatus === 'OPEN'
+                ? COLORS.successMuted
+                : boardingStatus === 'COMPLETED'
+                ? COLORS.infoMuted
+                : COLORS.warningMuted
+            }
             pulse={boardingStatus === 'OPEN'}
           />
           <Text style={styles.heroPlat}>
@@ -182,7 +188,7 @@ export const PlatformBoardingScreen: React.FC = () => {
           <AppButton
             title={t('platformBoarding.openLiveBtn')}
             onPress={() => navigation.navigate('MainTabs', { screen: 'JourneyTab' })}
-            icon={<Ionicons name="navigate-outline" size={18} color={COLORS.bg} />}
+            icon={<Ionicons name="navigate-outline" size={18} color={COLORS.onPrimary} />}
           />
         ) : (
           <>
@@ -216,7 +222,7 @@ export const PlatformBoardingScreen: React.FC = () => {
                   : t('platformBoarding.viewQrBtn')
               }
               onPress={() => navigation.navigate('QrTicket', { bookingId: booking.id })}
-              icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
+              icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.onPrimary} />}
             />
           </>
         )}
@@ -250,8 +256,8 @@ const styles = StyleSheet.create({
   heroImg: { ...StyleSheet.absoluteFill },
   heroGrad: { ...StyleSheet.absoluteFill },
   heroContent: { padding: SPACING.lg, gap: 4 },
-  heroPlat: { fontSize: 28, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 },
-  heroGate: { ...TYPOGRAPHY.bodyMedium, color: COLORS.accent },
+  heroPlat: { fontSize: 28, fontWeight: '800', color: COLORS.white, marginTop: 4 },
+  heroGate: { ...TYPOGRAPHY.bodyMedium, color: 'rgba(255, 255, 255, 0.90)' },
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -275,12 +281,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   coachCellActive: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accent,
+    backgroundColor: COLORS.surfaceTint,
+    borderColor: COLORS.primary,
   },
   coachCellText: { ...TYPOGRAPHY.caption, color: COLORS.textSecondary, fontWeight: '700' },
-  coachCellTextActive: { color: COLORS.bg },
-  youTag: { fontSize: 8, fontWeight: '800', color: COLORS.bg, marginTop: 1 },
+  coachCellTextActive: { color: COLORS.primary },
+  youTag: { fontSize: 8, fontWeight: '800', color: COLORS.primary, marginTop: 1 },
   actionsWrap: { gap: SPACING.sm },
   gateInfoCard: { gap: SPACING.xs, borderColor: COLORS.borderSubtle },
   gateInfoRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },

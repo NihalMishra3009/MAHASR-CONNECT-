@@ -1,6 +1,7 @@
-import { AlertCircle, Lock, ShieldAlert, TrainFront } from 'lucide-react';
+import { AlertCircle, Lock, ShieldAlert } from 'lucide-react';
 import React, { useState } from 'react';
 import bulletTrainHero from '../assets/images/bullet-train-hero.jpg';
+import pravahaLogo from '../assets/images/pravaha-logo.jpeg';
 import { useOperations } from '../context/OperationsContext';
 
 export const LoginPage: React.FC = () => {
@@ -72,7 +73,7 @@ export const LoginPage: React.FC = () => {
         <div className="login-hero-panel">
           <img
             src={bulletTrainHero}
-            alt="MAHSR Connect High-Speed Bullet Train on elevated corridor"
+            alt="PRAVAHA High-Speed Bullet Train on elevated corridor"
           />
           <div className="login-hero-scrim" />
           <div className="login-hero-copy">
@@ -100,19 +101,20 @@ export const LoginPage: React.FC = () => {
         </div>
 
         <div className="login-form-panel">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 22 }}>
-            <div className="ops-brand-badge" style={{ width: 44, height: 44 }}>
-              <TrainFront size={22} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <div className="ops-brand-badge" style={{ width: 56, height: 42 }}>
+              <img src={pravahaLogo} alt="PRAVAHA logo" className="ops-brand-logo" />
             </div>
             <div>
-              <h1 style={{ fontSize: 18, fontWeight: 800, letterSpacing: '0.03em' }}>
-                MAHSR CONNECT
+              <h1 style={{ fontSize: 20, fontWeight: 800, letterSpacing: '0.06em', color: 'var(--primary)' }}>
+                PRAVAHA
               </h1>
-              <p style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 700, letterSpacing: '0.06em' }}>
+              <p style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 700, letterSpacing: '0.06em' }}>
                 HIGH-SPEED RAIL OPERATIONS
               </p>
             </div>
           </div>
+          <div className="pravaha-gradient-bar" style={{ marginBottom: 20 }} />
 
           <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>

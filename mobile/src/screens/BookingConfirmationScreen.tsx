@@ -66,7 +66,7 @@ export const BookingConfirmationScreen: React.FC = () => {
     >
       <Animated.View entering={ZoomIn.duration(360)} style={styles.heroCenter}>
         <View style={styles.checkRing}>
-          <Ionicons name="checkmark" size={34} color={COLORS.bg} />
+          <Ionicons name="checkmark" size={34} color={COLORS.onPrimary} />
         </View>
         <Text style={styles.heroTitle}>{t('bookingConfirm.heroTitle')}</Text>
         <Text style={styles.heroSub}>
@@ -162,7 +162,7 @@ export const BookingConfirmationScreen: React.FC = () => {
         <AppButton
           title={t('bookingConfirm.viewQrBtn')}
           onPress={() => navigation.navigate('QrTicket', { bookingId: booking.id })}
-          icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.bg} />}
+          icon={<Ionicons name="qr-code-outline" size={18} color={COLORS.onPrimary} />}
         />
 
         <View style={styles.btnSplit}>
@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: COLORS.accent,
+    backgroundColor: COLORS.success,
     alignItems: 'center',
     justifyContent: 'center',
   },

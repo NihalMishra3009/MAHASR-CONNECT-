@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
-  DarkTheme,
+  DefaultTheme,
   NavigationContainer,
   useNavigation,
   useNavigationContainerRef,
@@ -33,15 +33,15 @@ import { MainTabParamList, RootStackParamList } from './types';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-const MahsrDarkTheme = {
-  ...DarkTheme,
+const PravahaLightTheme = {
+  ...DefaultTheme,
   colors: {
-    ...DarkTheme.colors,
+    ...DefaultTheme.colors,
     background: COLORS.bg,
-    card: COLORS.bgSecondary,
+    card: COLORS.bg,
     text: COLORS.textPrimary,
     border: COLORS.border,
-    primary: COLORS.accent,
+    primary: COLORS.primary,
   },
 };
 
@@ -55,14 +55,14 @@ const MainTabsNavigator: React.FC = () => {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: COLORS.bgSecondary,
+          backgroundColor: COLORS.bg,
           borderTopColor: COLORS.border,
           height: 58 + bottomPad,
           paddingBottom: bottomPad,
           paddingTop: 6,
         },
-        tabBarActiveTintColor: COLORS.accent,
-        tabBarInactiveTintColor: COLORS.textMuted,
+        tabBarActiveTintColor: COLORS.primary,
+        tabBarInactiveTintColor: COLORS.textSecondary,
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '600',
@@ -107,7 +107,7 @@ export const AppNavigator: React.FC = () => {
   }, [token, isHydrating, justBoardedBookingId, clearJustBoarded, navigationRef]);
 
   return (
-    <NavigationContainer ref={navigationRef} theme={MahsrDarkTheme}>
+    <NavigationContainer ref={navigationRef} theme={PravahaLightTheme}>
       <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
         <Stack.Navigator
           screenOptions={{

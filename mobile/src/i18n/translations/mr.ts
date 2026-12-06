@@ -2,8 +2,8 @@ import type { TranslationSchema } from './en';
 
 export const mr: TranslationSchema = {
   common: {
-    appName: 'MAHSR CONNECT',
-    appTitleCase: 'MAHSR Connect',
+    appName: 'PRAVAHA',
+    appTitleCase: 'PRAVAHA',
     corridorFull: 'मुंबई–अहमदाबाद हाय-स्पीड रेल',
     corridorShort: 'MAHSR कॉरिडॉर • 508 किमी',
     back: 'मागे',
@@ -49,12 +49,12 @@ export const mr: TranslationSchema = {
   },
   splash: {
     corridorBadge: 'मुंबई BKC ↔ साबरमती • 508 किमी',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'मुंबई–अहमदाबाद हाय-स्पीड रेल',
   },
   welcome: {
     corridorBadge: 'मुंबई BKC ↔ साबरमती • 12 स्थानके',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'मुंबई–अहमदाबाद हाय-स्पीड रेल',
     supportingText: 'नियोजन करा, तिकीट बुक करा, स्थानक मार्गदर्शन मिळवा, बोर्ड करा आणि प्रवास ट्रॅक करा.',
     preferredLanguage: 'भाषा निवडा',
@@ -142,7 +142,7 @@ export const mr: TranslationSchema = {
     designSpeedLabel: 'डिझाइन संचालन वेग',
     hubsVal: '12 केंद्रे',
     hubsLabel: 'मुंबई BKC ते साबरमती',
-    illustrativeNote: 'MAHSR Connect मधील वेळापत्रक आणि भाडे केवळ प्रात्यक्षिक नमुना माहिती आहे.',
+    illustrativeNote: 'PRAVAHA मधील वेळापत्रक आणि भाडे केवळ प्रात्यक्षिक नमुना माहिती आहे.',
     selectDeparture: 'प्रस्थान स्थानक निवडा',
     selectArrival: 'गंतव्य स्थानक निवडा',
     notificationsA11y: 'सूचना उघडा',
@@ -171,7 +171,7 @@ export const mr: TranslationSchema = {
     intermediateOne: '1 मधला थांबा',
     intermediateMany: '{{count}} मधले थांबे',
     seatsCount: '{{count}} आसने',
-    disclaimer: 'दाखवलेले सर्व भाडे आणि वेळापत्रक MAHSR Connect साठी नमुना माहिती आहे.',
+    disclaimer: 'दाखवलेले सर्व भाडे आणि वेळापत्रक PRAVAHA साठी नमुना माहिती आहे.',
   },
   trainDetails: {
     subtitle: '{{name}}',
@@ -259,7 +259,7 @@ export const mr: TranslationSchema = {
   },
   myTickets: {
     title: 'माझी तिकिटे',
-    subtitle: 'MAHSR डिजिटल पास आणि इतिहास',
+    subtitle: 'PRAVAHA डिजिटल पास आणि इतिहास',
     tabs: {
       UPCOMING: 'आगामी',
       COMPLETED: 'पूर्ण',
@@ -280,7 +280,7 @@ export const mr: TranslationSchema = {
   },
   qrTicket: {
     title: 'डिजिटल QR तिकीट',
-    brandTag: 'MAHSR CONNECT पास',
+    brandTag: 'PRAVAHA डिजिटल पास',
     signedHint: 'HMAC-SHA256 स्वाक्षरी केलेला पेलोड • {{ref}}',
     dateLabel: 'दिनांक',
     platformLabel: 'प्लॅटफॉर्म',
@@ -469,7 +469,7 @@ export const mr: TranslationSchema = {
       },
       JOURNEY_COMPLETED: {
         title: '{{dest}} येथे पोहोचले',
-        body: 'ट्रेन {{train}} वर MAHSR Connect सह प्रवास केल्याबद्दल धन्यवाद. तुमचा प्रवास आता पूर्ण झाला आहे.',
+        body: 'ट्रेन {{train}} वर PRAVAHA सह प्रवास केल्याबद्दल धन्यवाद. तुमचा प्रवास आता पूर्ण झाला आहे.',
       },
     },
     delayReasons: {
@@ -480,7 +480,7 @@ export const mr: TranslationSchema = {
     title: 'प्रोफाइल आणि सेटिंग्ज',
     subtitle: 'प्रवासी प्राधान्ये आणि मदत',
     guestSession: 'अतिथी कॉरिडॉर सत्र',
-    mahsrPassenger: 'MAHSR प्रवासी',
+    mahsrPassenger: 'PRAVAHA प्रवासी',
     myTicketsBtn: 'माझी तिकिटे',
     alertsBtn: 'अलर्ट ({{count}})',
     languageHeading: 'भाषा प्राधान्य',
@@ -500,13 +500,13 @@ export const mr: TranslationSchema = {
       audioGuidance: 'ऑडिओ बोर्डिंग घोषणा',
     },
     helpAssistance: 'मदत आणि स्थानक सहाय्य',
-    helpTitle: 'MAHSR प्रवासी मदत',
+    helpTitle: 'PRAVAHA प्रवासी मदत',
     helpBody:
       '12-स्थानक मुंबई–अहमदाबाद कॉरिडॉरवर व्हीलचेअर एस्कॉर्ट, हरवलेले सामान किंवा प्लॅटफॉर्म मार्गदर्शनासाठी स्थानक नेव्हिगेशनमध्ये "मदतीची विनंती करा" टॅप करा.',
-    aboutApp: 'MAHSR Connect बद्दल',
-    aboutTitle: 'MAHSR Connect बद्दल',
+    aboutApp: 'PRAVAHA बद्दल',
+    aboutTitle: 'PRAVAHA बद्दल',
     aboutBody:
-      'MAHSR Connect v1.0.0\n\nमुंबई–अहमदाबाद हाय-स्पीड रेल कॉरिडॉरसाठी एकात्मिक डिजिटल प्रवासी प्लॅटफॉर्म. दाखवलेले वेळापत्रक, भाडे आणि स्थानक नकाशे प्रात्यक्षिक नमुना माहिती आहेत.',
+      'PRAVAHA v1.0.0\n\nमुंबई–अहमदाबाद हाय-स्पीड रेल कॉरिडॉरसाठी एकात्मिक डिजिटल प्रवासी प्लॅटफॉर्म. दाखवलेले वेळापत्रक, भाडे आणि स्थानक नकाशे प्रात्यक्षिक नमुना माहिती आहेत.',
     signOutBtn: 'साइन आउट करा',
     saveFailed: 'जतन करणे अयशस्वी',
   },

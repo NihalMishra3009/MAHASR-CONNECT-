@@ -1,24 +1,51 @@
+export const BRAND_GRADIENT = {
+  colors: ['#7000F5', '#3045EE', '#00CFE8'] as const,
+  locations: [0, 0.5, 1] as const,
+  start: { x: 0, y: 0.2 },
+  end: { x: 1, y: 0.8 },
+} as const;
+
 export const COLORS = {
-  bg: '#090E16',
-  bgSecondary: '#142333',
-  card: '#172B3A',
-  elevated: '#203448',
-  border: '#253D52',
-  borderSubtle: '#1B3042',
-  accent: '#69D6B0',
-  accentMuted: 'rgba(105, 214, 176, 0.14)',
-  accentBorder: 'rgba(105, 214, 176, 0.35)',
-  textPrimary: '#F0F4F8',
-  textSecondary: '#9AAAB8',
-  textMuted: '#6D8193',
-  warning: '#F5B041',
-  warningMuted: 'rgba(245, 176, 65, 0.16)',
-  error: '#F06464',
-  errorMuted: 'rgba(240, 100, 100, 0.16)',
-  success: '#69D6B0',
-  successMuted: 'rgba(105, 214, 176, 0.16)',
-  info: '#5AB2F7',
-  infoMuted: 'rgba(90, 178, 247, 0.16)',
+  // Official PRAVAHA Surfaces & Brand Palette
+  bg: '#FFFFFF',
+  bgSecondary: '#F5F5FA',
+  card: '#FFFFFF',
+  elevated: '#FFFFFF',
+  border: '#E5E7EF',
+  borderSubtle: '#E5E7EF',
+  controlBorder: '#85859C',
+  surfaceTint: '#EDE9FE',
+
+  // Primary & Brand Gradient Stops
+  brandPurple: '#7000F5',
+  brandBlue: '#3045EE',
+  brandCyan: '#00CFE8',
+  primary: '#30229E',
+  primaryHover: '#261A83',
+  onPrimary: '#FFFFFF',
+  accent: '#30229E',
+  accentMuted: '#EDE9FE',
+  accentBorder: 'rgba(48, 34, 158, 0.28)',
+
+  // Supporting Illustration Accents
+  mint: '#50F5BB',
+  peach: '#FFC49E',
+
+  // Typography
+  textPrimary: '#101035',
+  textSecondary: '#5F647D',
+  textMuted: '#5F647D',
+
+  // Semantic Colours (WCAG AA paired)
+  warning: '#92400E',
+  warningMuted: '#FEF3C7',
+  error: '#B91C1C',
+  errorMuted: '#FEE2E2',
+  success: '#166534',
+  successMuted: '#DCFCE7',
+  info: '#1D4ED8',
+  infoMuted: '#DBEAFE',
+
   white: '#FFFFFF',
   black: '#000000',
 } as const;
@@ -54,17 +81,17 @@ export const TYPOGRAPHY = {
 
 export const SHADOWS = {
   card: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowColor: '#101035',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
   },
   elevated: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.36,
-    shadowRadius: 18,
-    elevation: 10,
+    shadowColor: '#101035',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 5,
   },
 } as const;

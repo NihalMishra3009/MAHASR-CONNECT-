@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Image } from 'expo-image';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -182,7 +183,13 @@ export const ProfileSettingsScreen: React.FC = () => {
           }
           style={[styles.menuRow, styles.menuLast]}
         >
-          <Ionicons name="information-circle-outline" size={20} color={COLORS.info} />
+          <View style={styles.aboutLogoWrap}>
+            <Image
+              source={require('../../assets/images/pravaha-logo.jpeg')}
+              style={styles.aboutLogo}
+              contentFit="contain"
+            />
+          </View>
           <Text style={styles.menuLabel}>{t('profile.aboutApp')}</Text>
           <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
         </Pressable>
@@ -216,7 +223,7 @@ const styles = StyleSheet.create({
   avatarText: {
     fontSize: 20,
     fontWeight: '800',
-    color: COLORS.bg,
+    color: COLORS.onPrimary,
   },
   name: {
     ...TYPOGRAPHY.h2,
@@ -290,5 +297,20 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.bodyMedium,
     color: COLORS.textPrimary,
     flex: 1,
+  },
+  aboutLogoWrap: {
+    width: 48,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 5,
+  },
+  aboutLogo: {
+    width: 36,
+    height: 24,
   },
 });

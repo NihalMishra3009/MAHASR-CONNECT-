@@ -28,7 +28,7 @@ import {
   sendFirebasePhoneOtp,
   verifyFirebasePhoneOtp,
 } from '../services/firebasePhoneAuth';
-import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { BRAND_GRADIENT, COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 type AuthMode = 'welcome' | 'mobile' | 'otp' | 'email' | 'register';
 
@@ -280,7 +280,7 @@ export const SplashOnboardingScreen: React.FC = () => {
               >
                 {item.nativeLabel}
               </Text>
-              <Text style={styles.langSub} numberOfLines={1}>
+              <Text style={[styles.langSub, active && styles.langTextActive]} numberOfLines={1}>
                 {item.englishLabel}
               </Text>
             </Pressable>
@@ -301,15 +301,15 @@ export const SplashOnboardingScreen: React.FC = () => {
         transition={250}
       />
 
-      {/* Dark navy cinematic tint for crisp foreground legibility */}
+      {/* Light PRAVAHA veil fading smoothly into clean white foreground surface */}
       <LinearGradient
         colors={[
-          'rgba(9, 14, 22, 0.42)',
-          'rgba(9, 14, 22, 0.22)',
-          'rgba(9, 14, 22, 0.78)',
-          'rgba(9, 14, 22, 0.96)',
+          'rgba(255, 255, 255, 0.22)',
+          'rgba(255, 255, 255, 0.68)',
+          'rgba(255, 255, 255, 0.94)',
+          '#FFFFFF',
         ]}
-        locations={[0, 0.34, 0.65, 1]}
+        locations={[0, 0.34, 0.58, 0.82]}
         style={StyleSheet.absoluteFill}
       />
 
@@ -348,7 +348,7 @@ export const SplashOnboardingScreen: React.FC = () => {
                 accessibilityRole="button"
                 accessibilityLabel={t('common.goBack')}
               >
-                <Ionicons name="chevron-back" size={18} color={COLORS.textPrimary} />
+                <Ionicons name="chevron-back" size={18} color={COLORS.primary} />
                 <Text style={styles.backPillText}>{t('common.back')}</Text>
               </Pressable>
             ) : (
@@ -364,7 +364,23 @@ export const SplashOnboardingScreen: React.FC = () => {
           {mode === 'welcome' ? (
             <Animated.View entering={FadeInDown.duration(380)} style={styles.bottomDeck}>
               <View style={styles.brandBlock}>
-                <Text style={styles.heroTitle}>{t('welcome.title')}</Text>
+                <View style={styles.welcomeLogoWrap}>
+                  <View style={styles.logoWhiteBadge}>
+                    <Image
+                      source={require('../../assets/images/pravaha-logo.jpeg')}
+                      style={styles.logoSymbol}
+                      contentFit="contain"
+                    />
+                  </View>
+                  <Text style={styles.heroTitle}>{t('welcome.title')}</Text>
+                </View>
+                <LinearGradient
+                  colors={[...BRAND_GRADIENT.colors]}
+                  locations={[...BRAND_GRADIENT.locations]}
+                  start={BRAND_GRADIENT.start}
+                  end={BRAND_GRADIENT.end}
+                  style={styles.welcomeGradientAccent}
+                />
                 <Text style={styles.heroSubtitle}>{t('welcome.subtitle')}</Text>
                 <Text style={styles.heroDesc}>{t('welcome.supportingText')}</Text>
               </View>
@@ -379,7 +395,7 @@ export const SplashOnboardingScreen: React.FC = () => {
                     setSmsNotConfigured(false);
                     setMode('mobile');
                   }}
-                  icon={<Ionicons name="call-outline" size={19} color={COLORS.bg} />}
+                  icon={<Ionicons name="call-outline" size={19} color={COLORS.onPrimary} />}
                 />
 
                 <Pressable
@@ -392,7 +408,7 @@ export const SplashOnboardingScreen: React.FC = () => {
                   accessibilityRole="button"
                   accessibilityLabel={t('welcome.continueGuest')}
                 >
-                  <Ionicons name="compass-outline" size={18} color={COLORS.textPrimary} />
+                  <Ionicons name="compass-outline" size={18} color={COLORS.primary} />
                   <Text style={styles.guestButtonText}>{t('welcome.continueGuest')}</Text>
                 </Pressable>
 
@@ -456,7 +472,7 @@ export const SplashOnboardingScreen: React.FC = () => {
                 title={t('auth.continueBtn')}
                 onPress={() => void handleRequestOtp()}
                 loading={loading}
-                icon={<Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.bg} />}
+                icon={<Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.onPrimary} />}
               />
 
               <View style={styles.secondaryLinksRow}>
@@ -512,7 +528,7 @@ export const SplashOnboardingScreen: React.FC = () => {
                 title={t('auth.otpVerifyBtn')}
                 onPress={() => void handleVerifyOtp()}
                 loading={loading}
-                icon={<Ionicons name="shield-checkmark-outline" size={18} color={COLORS.bg} />}
+                icon={<Ionicons name="shield-checkmark-outline" size={18} color={COLORS.onPrimary} />}
               />
 
               <View style={styles.secondaryLinksRow}>
@@ -664,7 +680,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: 'rgba(9, 14, 22, 0.72)',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
     borderColor: COLORS.accentBorder,
     borderRadius: RADII.pill,
@@ -675,18 +691,18 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: COLORS.accent,
+    backgroundColor: COLORS.primary,
   },
   corridorPillText: {
     ...TYPOGRAPHY.micro,
-    color: COLORS.accent,
+    color: COLORS.primary,
     letterSpacing: 1,
   },
   backPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(9, 14, 22, 0.78)',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADII.pill,
@@ -695,7 +711,7 @@ const styles = StyleSheet.create({
   },
   backPillText: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.textPrimary,
+    color: COLORS.primary,
     fontWeight: '600',
   },
   spacer: {
@@ -708,16 +724,39 @@ const styles = StyleSheet.create({
   brandBlock: {
     gap: 6,
   },
+  welcomeLogoWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    marginBottom: 4,
+  },
+  logoWhiteBadge: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 9,
+  },
+  logoSymbol: {
+    height: 34,
+    width: 51,
+  },
+  welcomeGradientAccent: {
+    width: 56,
+    height: 4,
+    borderRadius: RADII.pill,
+    marginBottom: 2,
+  },
   heroTitle: {
     fontSize: 32,
     fontWeight: '800',
     letterSpacing: 1.4,
-    color: COLORS.textPrimary,
+    color: COLORS.primary,
   },
   heroSubtitle: {
     ...TYPOGRAPHY.h3,
-    color: COLORS.accent,
-    fontWeight: '600',
+    color: COLORS.textPrimary,
+    fontWeight: '700',
   },
   heroDesc: {
     ...TYPOGRAPHY.body,
@@ -739,7 +778,7 @@ const styles = StyleSheet.create({
   },
   langChip: {
     flex: 1,
-    backgroundColor: 'rgba(20, 35, 51, 0.84)',
+    backgroundColor: COLORS.bg,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -751,8 +790,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   langChipActive: {
-    borderColor: COLORS.accent,
-    backgroundColor: 'rgba(105, 214, 176, 0.16)',
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surfaceTint,
   },
   langNative: {
     fontSize: 13,
@@ -760,11 +799,11 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   langTextActive: {
-    color: COLORS.accent,
+    color: COLORS.primary,
   },
   langSub: {
     fontSize: 10,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
   },
   actionsWrap: {
     gap: SPACING.md,
@@ -772,9 +811,9 @@ const styles = StyleSheet.create({
   guestButton: {
     minHeight: 48,
     borderRadius: RADII.md,
-    backgroundColor: 'rgba(20, 35, 51, 0.78)',
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -782,20 +821,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xl,
   },
   guestButtonPressed: {
-    opacity: 0.85,
+    backgroundColor: COLORS.surfaceTint,
   },
   guestButtonText: {
     ...TYPOGRAPHY.h3,
-    color: COLORS.textPrimary,
+    color: COLORS.primary,
   },
   disclaimer: {
     ...TYPOGRAPHY.caption,
-    color: COLORS.textMuted,
+    color: COLORS.textSecondary,
     textAlign: 'center',
     paddingHorizontal: SPACING.md,
   },
   authSheet: {
-    backgroundColor: 'rgba(14, 23, 36, 0.94)',
+    backgroundColor: COLORS.bg,
     borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -822,10 +861,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    backgroundColor: COLORS.bgSecondary,
+    backgroundColor: COLORS.bg,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.controlBorder,
     paddingHorizontal: SPACING.md,
     minHeight: 48,
   },
@@ -839,16 +878,16 @@ const styles = StyleSheet.create({
   },
   countryDial: {
     ...TYPOGRAPHY.bodyMedium,
-    color: COLORS.accent,
+    color: COLORS.primary,
     fontWeight: '700',
   },
   phoneInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.bgSecondary,
+    backgroundColor: COLORS.bg,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.controlBorder,
     minHeight: 52,
     overflow: 'hidden',
   },
@@ -857,11 +896,11 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md,
     borderRightWidth: 1,
     borderRightColor: COLORS.border,
-    backgroundColor: COLORS.elevated,
+    backgroundColor: COLORS.bgSecondary,
   },
   dialBadgeText: {
     ...TYPOGRAPHY.h3,
-    color: COLORS.accent,
+    color: COLORS.primary,
   },
   phoneInput: {
     flex: 1,
@@ -880,23 +919,24 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 54,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.bgSecondary,
+    backgroundColor: COLORS.bg,
     borderWidth: 1.5,
-    borderColor: COLORS.border,
+    borderColor: COLORS.controlBorder,
     color: COLORS.textPrimary,
     fontSize: 22,
     fontWeight: '700',
     textAlign: 'center',
   },
   otpBoxFilled: {
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.elevated,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surfaceTint,
+    color: COLORS.primary,
   },
   noticeBox: {
     backgroundColor: COLORS.warningMuted,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: 'rgba(245, 176, 65, 0.45)',
+    borderColor: COLORS.warning,
     padding: SPACING.md,
     gap: 4,
   },
@@ -944,12 +984,12 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(16, 16, 53, 0.56)',
     justifyContent: 'center',
     padding: SPACING.xl,
   },
   modalSheet: {
-    backgroundColor: COLORS.bgSecondary,
+    backgroundColor: COLORS.bg,
     borderRadius: RADII.lg,
     borderWidth: 1,
     borderColor: COLORS.border,

@@ -11,10 +11,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
-import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { BRAND_GRADIENT, COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 /**
- * Full-screen edge-to-edge MAHSR Connect launch transition shown strictly while
+ * Full-screen edge-to-edge PRAVAHA launch transition shown strictly while
  * hydrating the persisted session, fading immediately once ready.
  */
 export const LaunchSplashOverlay: React.FC = () => {
@@ -74,12 +74,12 @@ export const LaunchSplashOverlay: React.FC = () => {
 
       <LinearGradient
         colors={[
-          'rgba(9, 14, 22, 0.35)',
-          'rgba(9, 14, 22, 0.25)',
-          'rgba(9, 14, 22, 0.78)',
-          'rgba(9, 14, 22, 0.96)',
+          'rgba(255, 255, 255, 0.24)',
+          'rgba(255, 255, 255, 0.72)',
+          'rgba(255, 255, 255, 0.96)',
+          '#FFFFFF',
         ]}
-        locations={[0, 0.42, 0.76, 1]}
+        locations={[0, 0.38, 0.68, 1]}
         style={StyleSheet.absoluteFill}
       />
 
@@ -89,11 +89,27 @@ export const LaunchSplashOverlay: React.FC = () => {
           { paddingBottom: Math.max(insets.bottom, 24) + SPACING.xxl },
         ]}
       >
+        <View style={styles.brandLockup}>
+          <View style={styles.logoFrame}>
+            <Image
+              source={require('../../assets/images/pravaha-logo.jpeg')}
+              style={styles.logoImage}
+              contentFit="contain"
+            />
+          </View>
+          <Text style={styles.brandTitle}>{t('splash.title')}</Text>
+        </View>
+        <LinearGradient
+          colors={[...BRAND_GRADIENT.colors]}
+          locations={[...BRAND_GRADIENT.locations]}
+          start={BRAND_GRADIENT.start}
+          end={BRAND_GRADIENT.end}
+          style={styles.gradientBar}
+        />
         <View style={styles.corridorPill}>
           <View style={styles.corridorDot} />
           <Text style={styles.corridorText}>{t('splash.corridorBadge')}</Text>
         </View>
-        <Text style={styles.brandTitle}>{t('splash.title')}</Text>
         <Text style={styles.brandSubtitle}>{t('splash.subtitle')}</Text>
       </View>
     </Animated.View>
@@ -111,6 +127,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.xxl,
   },
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    marginBottom: SPACING.md,
+  },
+  logoFrame: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 10,
+  },
+  logoImage: {
+    height: 40,
+    width: 60,
+  },
+  gradientBar: {
+    width: 72,
+    height: 4,
+    borderRadius: RADII.pill,
+    marginBottom: SPACING.md,
+  },
   corridorPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -118,33 +157,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 14, 22, 0.72)',
+    backgroundColor: COLORS.surfaceTint,
     borderWidth: 1,
     borderColor: COLORS.accentBorder,
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.sm,
   },
   corridorDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: COLORS.accent,
+    backgroundColor: COLORS.primary,
   },
   corridorText: {
     ...TYPOGRAPHY.micro,
-    color: COLORS.accent,
+    color: COLORS.primary,
     letterSpacing: 1.1,
   },
   brandTitle: {
     fontSize: 30,
     fontWeight: '800',
     letterSpacing: 2,
-    color: COLORS.textPrimary,
-    textAlign: 'center',
+    color: COLORS.primary,
   },
   brandSubtitle: {
     ...TYPOGRAPHY.body,
     color: COLORS.textSecondary,
-    marginTop: 6,
+    marginTop: 2,
     textAlign: 'center',
   },
 });

@@ -84,10 +84,10 @@ export const OverviewPage: React.FC = () => {
   return (
     <>
       {/* Flagship Bullet Train Corridor Hero */}
-      <section className="hero-showcase" aria-label="MAHSR Corridor Hero">
+      <section className="hero-showcase" aria-label="PRAVAHA Corridor Hero">
         <img
           src={bulletTrainHero}
-          alt="MAHSR Connect High-Speed Bullet Train on elevated corridor"
+          alt="PRAVAHA High-Speed Bullet Train on elevated corridor"
           className="hero-showcase-img"
         />
         <div className="hero-showcase-scrim" />
@@ -98,7 +98,7 @@ export const OverviewPage: React.FC = () => {
               <span>MUMBAI BKC ↔ SABARMATI • 508 KM HIGH-SPEED CORRIDOR</span>
             </div>
             <h1 className="hero-showcase-title">
-              MAHSR Connect Control Center
+              PRAVAHA Operations Control Center
             </h1>
             <p className="hero-showcase-subtitle">
               Unified live dispatch for {kpis.totalScheduledTrains} corridor bullet trains — coordinating train status, station platforms, digital QR boarding, and real-time passenger updates.
@@ -220,18 +220,18 @@ export const OverviewPage: React.FC = () => {
           <div style={{ width: '100%', height: 210 }}>
             <ResponsiveContainer>
               <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e3549" />
-                <XAxis dataKey="name" stroke="#9aaab8" fontSize={11} />
-                <YAxis stroke="#9aaab8" fontSize={11} domain={[0, 100]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EF" />
+                <XAxis dataKey="name" stroke="#5F647D" fontSize={11} />
+                <YAxis stroke="#5F647D" fontSize={11} domain={[0, 100]} />
                 <Tooltip
                   contentStyle={{
-                    background: '#203448',
-                    border: '1px solid #2c4b66',
+                    background: '#FFFFFF',
+                    border: '1px solid #E5E7EF',
                     borderRadius: 8,
-                    color: '#f0f4f8',
+                    color: '#101035',
                   }}
                 />
-                <Bar dataKey="progress" name="Progress %" fill="#69d6b0" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="progress" name="Progress %" fill="#30229E" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -330,7 +330,7 @@ export const OverviewPage: React.FC = () => {
         <div className="visual-banner" style={{ borderRadius: 0, border: 'none', borderBottom: '1px solid var(--border-subtle)', minHeight: 108 }}>
           <img
             src={stationConcourse}
-            alt="MAHSR High-Speed Rail Station Concourse and Platforms"
+            alt="PRAVAHA High-Speed Rail Station Concourse and Platforms"
             className="visual-banner-img"
           />
           <div className="visual-banner-scrim" />

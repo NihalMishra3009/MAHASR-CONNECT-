@@ -332,7 +332,7 @@ export const CoachSeatSelectionScreen: React.FC = () => {
                                 <Ionicons
                                   name="accessibility"
                                   size={9}
-                                  color={isSelected ? COLORS.bg : COLORS.info}
+                                  color={isSelected ? COLORS.onPrimary : COLORS.info}
                                 />
                               ) : null}
                             </Pressable>
@@ -507,8 +507,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   coachTabActive: {
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.elevated,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surfaceTint,
   },
   coachCode: {
     ...TYPOGRAPHY.h3,
@@ -596,17 +596,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   seatAvailable: {
-    backgroundColor: COLORS.bgSecondary,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.bg,
+    borderColor: COLORS.controlBorder,
   },
   seatSelected: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accent,
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   seatOccupied: {
-    backgroundColor: '#101822',
-    borderColor: '#1B2836',
-    opacity: 0.45,
+    backgroundColor: COLORS.bgSecondary,
+    borderColor: COLORS.border,
+    opacity: 0.65,
   },
   seatNumText: {
     fontSize: 12,
@@ -614,7 +614,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   seatNumSelected: {
-    color: COLORS.bg,
+    color: COLORS.onPrimary,
   },
   seatNumOccupied: {
     color: COLORS.textMuted,

@@ -2,8 +2,8 @@ import type { TranslationSchema } from './en';
 
 export const gu: TranslationSchema = {
   common: {
-    appName: 'MAHSR CONNECT',
-    appTitleCase: 'MAHSR Connect',
+    appName: 'PRAVAHA',
+    appTitleCase: 'PRAVAHA',
     corridorFull: 'મુંબઈ–અમદાવાદ હાઈ-સ્પીડ રેલ',
     corridorShort: 'MAHSR કોરિડોર • 508 કિમી',
     back: 'પાછા',
@@ -49,12 +49,12 @@ export const gu: TranslationSchema = {
   },
   splash: {
     corridorBadge: 'મુંબઈ BKC ↔ સાબરમતી • 508 કિમી',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'મુંબઈ–અમદાવાદ હાઈ-સ્પીડ રેલ',
   },
   welcome: {
     corridorBadge: 'મુંબઈ BKC ↔ સાબરમતી • 12 સ્ટેશન',
-    title: 'MAHSR CONNECT',
+    title: 'PRAVAHA',
     subtitle: 'મુંબઈ–અમદાવાદ હાઈ-સ્પીડ રેલ',
     supportingText: 'યોજના બનાવો, ટિકિટ બુક કરો, સ્ટેશન માર્ગદર્શન મેળવો, બોર્ડ કરો અને મુસાફરી ટ્રેક કરો.',
     preferredLanguage: 'ભાષા પસંદ કરો',
@@ -142,7 +142,7 @@ export const gu: TranslationSchema = {
     designSpeedLabel: 'ડિઝાઇન સંચાલન ઝડપ',
     hubsVal: '12 હબ',
     hubsLabel: 'મુંબઈ BKC થી સાબરમતી',
-    illustrativeNote: 'MAHSR Connect માં દર્શાવેલ સમયપત્રક અને ભાડા ફક્ત નિદર્શન માટેનો ડેટા છે.',
+    illustrativeNote: 'PRAVAHA માં દર્શાવેલ સમયપત્રક અને ભાડા ફક્ત નિદર્શન માટેનો ડેટા છે.',
     selectDeparture: 'પ્રસ્થાન સ્ટેશન પસંદ કરો',
     selectArrival: 'ગંતવ્ય સ્ટેશન પસંદ કરો',
     notificationsA11y: 'સૂચનાઓ ખોલો',
@@ -171,7 +171,7 @@ export const gu: TranslationSchema = {
     intermediateOne: '1 વચ્ચેનો સ્ટોપ',
     intermediateMany: '{{count}} વચ્ચેના સ્ટોપ',
     seatsCount: '{{count}} સીટો',
-    disclaimer: 'દર્શાવેલ બધા ભાડા અને સમયપત્રક MAHSR Connect માટે નમૂનારૂપ ડેટા છે.',
+    disclaimer: 'દર્શાવેલ બધા ભાડા અને સમયપત્રક PRAVAHA માટે નમૂનારૂપ ડેટા છે.',
   },
   trainDetails: {
     subtitle: '{{name}}',
@@ -259,7 +259,7 @@ export const gu: TranslationSchema = {
   },
   myTickets: {
     title: 'મારી ટિકિટો',
-    subtitle: 'MAHSR ડિજિટલ પાસ અને ઇતિહાસ',
+    subtitle: 'PRAVAHA ડિજિટલ પાસ અને ઇતિહાસ',
     tabs: {
       UPCOMING: 'આગામી',
       COMPLETED: 'પૂર્ણ',
@@ -280,7 +280,7 @@ export const gu: TranslationSchema = {
   },
   qrTicket: {
     title: 'ડિજિટલ QR ટિકિટ',
-    brandTag: 'MAHSR CONNECT પાસ',
+    brandTag: 'PRAVAHA ડિજિટલ પાસ',
     signedHint: 'HMAC-SHA256 સહી કરેલ પેલોડ • {{ref}}',
     dateLabel: 'તારીખ',
     platformLabel: 'પ્લેટફોર્મ',
@@ -469,7 +469,7 @@ export const gu: TranslationSchema = {
       },
       JOURNEY_COMPLETED: {
         title: '{{dest}} પહોંચ્યા',
-        body: 'ટ્રેન {{train}} પર MAHSR Connect સાથે મુસાફરી કરવા બદલ આભાર. તમારી મુસાફરી હવે પૂર્ણ થઈ છે.',
+        body: 'ટ્રેન {{train}} પર PRAVAHA સાથે મુસાફરી કરવા બદલ આભાર. તમારી મુસાફરી હવે પૂર્ણ થઈ છે.',
       },
     },
     delayReasons: {
@@ -480,7 +480,7 @@ export const gu: TranslationSchema = {
     title: 'પ્રોફાઇલ અને સેટિંગ્સ',
     subtitle: 'મુસાફર પસંદગીઓ અને સહાય',
     guestSession: 'અતિથિ કોરિડોર સત્ર',
-    mahsrPassenger: 'MAHSR મુસાફર',
+    mahsrPassenger: 'PRAVAHA મુસાફર',
     myTicketsBtn: 'મારી ટિકિટો',
     alertsBtn: 'એલર્ટ ({{count}})',
     languageHeading: 'ભાષા પસંદગી',
@@ -500,13 +500,13 @@ export const gu: TranslationSchema = {
       audioGuidance: 'ઓડિયો બોર્ડિંગ જાહેરાતો',
     },
     helpAssistance: 'સહાય અને સ્ટેશન મદદ',
-    helpTitle: 'MAHSR મુસાફર સહાય',
+    helpTitle: 'PRAVAHA મુસાફર સહાય',
     helpBody:
       '12-સ્ટેશન મુંબઈ–અમદાવાદ કોરિડોર પર વ્હીલચેર એસ્કોર્ટ, ખોવાયેલ સામાન અથવા પ્લેટફોર્મ માર્ગદર્શન માટે સ્ટેશન નેવિગેશનમાં "સહાયની વિનંતી કરો" ટેપ કરો.',
-    aboutApp: 'MAHSR Connect વિશે',
-    aboutTitle: 'MAHSR Connect વિશે',
+    aboutApp: 'PRAVAHA વિશે',
+    aboutTitle: 'PRAVAHA વિશે',
     aboutBody:
-      'MAHSR Connect v1.0.0\n\nમુંબઈ–અમદાવાદ હાઈ-સ્પીડ રેલ કોરિડોર માટે સંકલિત ડિજિટલ મુસાફર પ્લેટફોર્મ. દર્શાવેલ સમયપત્રક, ભાડા અને સ્ટેશન નકશા નિદર્શન ડેટા છે.',
+      'PRAVAHA v1.0.0\n\nમુંબઈ–અમદાવાદ હાઈ-સ્પીડ રેલ કોરિડોર માટે સંકલિત ડિજિટલ મુસાફર પ્લેટફોર્મ. દર્શાવેલ સમયપત્રક, ભાડા અને સ્ટેશન નકશા નિદર્શન ડેટા છે.',
     signOutBtn: 'સાઇન આઉટ કરો',
     saveFailed: 'સાચવવાનું નિષ્ફળ',
   },

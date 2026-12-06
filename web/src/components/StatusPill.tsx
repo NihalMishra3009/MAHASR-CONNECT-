@@ -47,7 +47,7 @@ export const StatusPill: React.FC<{
       style={{
         color,
         background: bg,
-        border: `1px solid ${color}44`,
+        border: '1px solid var(--border-subtle)',
       }}
     >
       {pulse ? <span className="status-dot" style={{ background: color }} /> : null}

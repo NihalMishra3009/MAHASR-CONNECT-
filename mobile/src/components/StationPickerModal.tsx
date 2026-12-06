@@ -221,8 +221,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   rowSelected: {
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.elevated,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surfaceTint,
   },
   rowDisabled: {
     opacity: 0.4,

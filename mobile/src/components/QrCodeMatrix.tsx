@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { RADII } from '../theme/tokens';
+import { COLORS, RADII } from '../theme/tokens';
 
 interface QrCodeMatrixProps {
   value: string;
@@ -11,7 +11,7 @@ interface QrCodeMatrixProps {
 
 export const QrCodeMatrix: React.FC<QrCodeMatrixProps> = ({ value, size = 200 }) => {
   const { pathData, count } = useMemo(() => {
-    const qr = QRCode.create(value || 'MAHSR-EMPTY', {
+    const qr = QRCode.create(value || 'PRAVAHA-EMPTY', {
       errorCorrectionLevel: 'M',
     });
     const moduleCount = qr.modules.size;
@@ -45,8 +45,8 @@ export const QrCodeMatrix: React.FC<QrCodeMatrixProps> = ({ value, size = 200 })
   return (
     <View style={[styles.container, { padding: quietZone }]}>
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <Rect x={0} y={0} width={size} height={size} fill="#FFFFFF" />
-        <Path d={pathData} fill="#000000" />
+        <Rect x={0} y={0} width={size} height={size} fill={COLORS.white} />
+        <Path d={pathData} fill={COLORS.black} />
       </Svg>
     </View>
   );
@@ -54,7 +54,7 @@ export const QrCodeMatrix: React.FC<QrCodeMatrixProps> = ({ value, size = 200 })
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.white,
     borderRadius: RADII.lg,
     alignItems: 'center',
     justifyContent: 'center',

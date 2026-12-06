@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import pravahaLogo from '../assets/images/pravaha-logo.jpeg';
 import { useOperations } from '../context/OperationsContext';
 
 const NAV_ITEMS = [
@@ -123,23 +124,25 @@ export const ShellLayout: React.FC = () => {
   const baseRoute = '/' + (parts[0] || '');
   const meta = ROUTE_TITLES[baseRoute] ?? {
     title: 'Train Operations Detail',
-    subtitle: 'MAHSR Connect Control Center',
+    subtitle: 'PRAVAHA Operations Control Center',
     crumb: 'Operations Detail',
   };
   const breadcrumbText =
     baseRoute === '/trains' && parts[1]
-      ? `MAHSR Connect / Train Management / Schedule #${parts[1]}`
-      : `MAHSR Connect / ${meta.crumb}`;
+      ? `PRAVAHA / Train Management / Schedule #${parts[1]}`
+      : `PRAVAHA / ${meta.crumb}`;
 
   return (
     <div className="ops-shell">
       <aside className={`ops-sidebar ${collapsed ? 'collapsed' : ''}`}>
         <div className="ops-sidebar-header">
           <div className="ops-brand">
-            <div className="ops-brand-badge">MC</div>
+            <div className="ops-brand-badge">
+              <img src={pravahaLogo} alt="PRAVAHA logo" className="ops-brand-logo" />
+            </div>
             {!collapsed ? (
               <div>
-                <div className="ops-brand-title">MAHSR CONNECT</div>
+                <div className="ops-brand-title">PRAVAHA</div>
                 <div className="ops-brand-sub">HIGH-SPEED RAIL OPERATIONS</div>
               </div>
             ) : null}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -22,15 +22,33 @@ export const AppInput: React.FC<AppInputProps> = ({
   containerStyle,
   rightAdornment,
   style,
+  onFocus,
+  onBlur,
   ...rest
 }) => {
+  const [focused, setFocused] = useState(false);
+
   return (
     <View style={[styles.wrapper, containerStyle]}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
-      <View style={[styles.inputRow, error ? styles.inputRowError : null]}>
+      <View
+        style={[
+          styles.inputRow,
+          focused && !error ? styles.inputRowFocused : null,
+          error ? styles.inputRowError : null,
+        ]}
+      >
         <TextInput
           placeholderTextColor={COLORS.textMuted}
           style={[styles.input, style]}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
           {...rest}
         />
         {rightAdornment}
@@ -53,12 +71,16 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.bgSecondary,
+    backgroundColor: COLORS.bg,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.controlBorder,
     paddingHorizontal: SPACING.md,
     minHeight: 48,
+  },
+  inputRowFocused: {
+    borderColor: COLORS.primary,
+    borderWidth: 1.5,
   },
   inputRowError: {
     borderColor: COLORS.error,
