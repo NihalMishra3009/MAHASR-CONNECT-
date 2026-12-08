@@ -279,13 +279,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUnreadCount(cachedNotifs.unreadCount);
     }
     if (Object.keys(cachedSims).length > 0) {
-      if (__DEV__) {
-        console.log(
-          `[MobileDiag:Offline] hydrated cachedSims=${Object.entries(cachedSims)
-            .map(([k, v]) => `${k}:run=${v.trainRunId}:km=${v.currentKm}:spd=${v.speedMultiplier}:upd=${v.updatedAt}`)
-            .join(',')}`
-        );
-      }
       setSimulationBySchedule(cachedSims);
       const cachedByRun: Record<number, SimulationStateSnapshot> = {};
       for (const s of Object.values(cachedSims)) {
@@ -338,17 +331,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setBookings(res.bookings);
       bookingsRef.current = res.bookings;
-      if (__DEV__) {
-        console.log(
-          `[MobileDiag:Bookings] count=${res.bookings.length} top=${res.bookings
-            .slice(0, 3)
-            .map(
-              (b) =>
-                `${b.bookingRef}(st=${b.journeyState},sched=${b.scheduleId},run=${JSON.stringify(b.trainRunId)}/${typeof b.trainRunId},date=${b.travelDate},simKm=${b.simulation?.currentKm},simSpd=${b.simulation?.speedMultiplier})`
-            )
-            .join(';')}`
-        );
-      }
       const sims: Record<number, SimulationStateSnapshot> = {};
       const runSims: Record<number, SimulationStateSnapshot> = {};
       const preferredRunBySchedule = new Map<number, number>();
@@ -463,11 +445,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ) => {
       try {
         const pinnedId = scope?.trainRunId ?? resolvePinnedRunId(scheduleId);
-        if (__DEV__) {
-          console.log(
-            `[MobileDiag:RestSim] fetching schedule=${scheduleId} scopeRun=${JSON.stringify(scope?.trainRunId)} pinned=${JSON.stringify(pinnedId)}(${typeof pinnedId})`
-          );
-        }
         const res = await apiClient.getSimulatorStatus(scheduleId, {
           ...scope,
           ...(pinnedId && !scope?.trainRunId ? { trainRunId: pinnedId } : {}),

@@ -275,24 +275,6 @@ export const LiveJourneyScreen: React.FC = () => {
     );
   };
 
-  useEffect(() => {
-    if (__DEV__ && activeBooking) {
-      console.log(
-        `[MobileDiag:LiveScreen] bookingRef=${activeBooking.bookingRef} state=${activeBooking.journeyState} bookedRun=${JSON.stringify(activeBooking.trainRunId)} date=${activeBooking.travelDate} simRun=${sim?.trainRunId ?? 'none'} simPhase=${sim?.phase ?? 'none'} simElapsed=${sim?.elapsedSimMinutes ?? 'none'} km=${sim?.currentKm ?? 'none'} simSpeed=${sim?.speedMultiplier ?? 'none'} clkMin=${simulationClock?.simMinutesSinceMidnight ?? 'none'} clkSpeed=${simulationClock?.speedMultiplier ?? 'none'} clkRun=${simulationClock?.isRunning ?? 'none'}`
-      );
-    }
-  }, [
-    activeBooking,
-    sim?.trainRunId,
-    sim?.phase,
-    sim?.elapsedSimMinutes,
-    sim?.currentKm,
-    sim?.speedMultiplier,
-    simulationClock?.simMinutesSinceMidnight,
-    simulationClock?.speedMultiplier,
-    simulationClock?.isRunning,
-  ]);
-
   if (!activeBooking) {
     return (
       <ScreenContainer

@@ -117,6 +117,8 @@ export class OperationsApiClient {
   // Platform Management
   getPlatforms(stationCode: string) {
     return this.request<{
+      runDate?: string;
+      runMode?: 'LIVE' | 'SANDBOX';
       station: {
         id: number;
         code: string;
@@ -136,6 +138,9 @@ export class OperationsApiClient {
     stationCode: string;
     newPlatform: number;
     newGate?: string;
+    runDate?: string;
+    runMode?: 'LIVE' | 'SANDBOX';
+    trainRunId?: number;
   }) {
     return this.request<{
       success: boolean;

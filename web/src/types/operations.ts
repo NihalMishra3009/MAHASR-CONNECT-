@@ -192,6 +192,7 @@ export interface OpsTrainDetail {
 }
 
 export interface PlatformTrainItem {
+  trainRunId?: number;
   scheduleId: number;
   trainNumber: string;
   trainName: string;

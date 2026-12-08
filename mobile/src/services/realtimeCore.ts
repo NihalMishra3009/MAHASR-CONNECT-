@@ -42,11 +42,6 @@ export class RealtimeClientCore {
 
     this.socket.on('connect', () => {
       this.isConnected = true;
-      if (__DEV__) {
-        console.log(
-          `[MobileDiag:Socket] connected base=${this.getBaseUrl()} schedules=${Array.from(this.subscribedSchedules).join(',')} runs=${Array.from(this.subscribedRuns).join(',')}`
-        );
-      }
       this.connectionListeners.forEach((cb) => cb(true));
       this.subscribedSchedules.forEach((sid) => {
         this.socket?.emit('subscribe:schedule', sid);
@@ -56,32 +51,19 @@ export class RealtimeClientCore {
       });
     });
 
-    this.socket.on('connect_error', (err) => {
+    this.socket.on('connect_error', () => {
       this.isConnected = false;
-      if (__DEV__) {
-        console.log(`[MobileDiag:Socket] connect_error msg=${err?.message ?? 'unknown'}`);
-      }
       this.connectionListeners.forEach((cb) => cb(false));
     });
 
-    this.socket.on('disconnect', (reason) => {
+    this.socket.on('disconnect', () => {
       this.isConnected = false;
-      if (__DEV__) {
-        console.log(`[MobileDiag:Socket] disconnected reason=${reason}`);
-      }
       this.connectionListeners.forEach((cb) => cb(false));
     });
 
     this.socket.on(REALTIME_EVENT_CHANNEL, (envelope: RealtimeEnvelope) => {
       if (typeof envelope.eventSeq === 'number' && envelope.eventSeq > this.lastEventSeq) {
         this.lastEventSeq = envelope.eventSeq;
-      }
-      if (__DEV__ && (envelope.eventType === 'SIMULATION_CLOCK_UPDATED' || envelope.eventType === 'TRAIN_POSITION_UPDATED')) {
-        const clk = envelope.payload?.clock as { environment?: string; version?: number; simMinutesSinceMidnight?: number; speedMultiplier?: number; isRunning?: boolean } | undefined;
-        const sim = envelope.payload?.simulation as { trainRunId?: number; runDate?: string; elapsedSimMinutes?: number; speedMultiplier?: number; isRunning?: boolean } | undefined;
-        console.log(
-          `[MobileDiag:SocketEvt] type=${envelope.eventType} sched=${envelope.scheduleId ?? '-'} run=${sim?.trainRunId ?? envelope.trainRunId ?? '-'} date=${sim?.runDate ?? envelope.runDate ?? '-'} clkVer=${clk?.version ?? '-'} clkMin=${clk?.simMinutesSinceMidnight ?? '-'} simElapsed=${sim?.elapsedSimMinutes ?? '-'} speed=${clk?.speedMultiplier ?? sim?.speedMultiplier ?? '-'}x`
-        );
       }
       this.listeners.forEach((cb) => cb(envelope));
     });

@@ -196,10 +196,15 @@ export class FleetService {
   async getTrainDetail(scheduleId: number, rawDate?: string, rawRunMode?: RunMode) {
     const detail = await operationsRepository.fetchScheduleDetail(scheduleId);
     if (!detail) return null;
+    const runMode: RunMode = rawRunMode === 'SANDBOX' ? 'SANDBOX' : 'LIVE';
+    const runDate =
+      rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : await getEnvironmentActiveDate(runMode);
     const simulation = await getRailwayDataProvider().getRunSnapshotBySchedule(
       scheduleId,
-      rawDate,
-      rawRunMode ?? 'LIVE'
+      runDate,
+      runMode
     );
     const { schedule: s, stops, coaches, bookingStats, events } = detail;
 

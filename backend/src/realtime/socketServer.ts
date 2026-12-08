@@ -57,11 +57,6 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     if (user.role === 'OPERATIONS_ADMIN') {
       socket.join('operations');
     }
-    if (env.nodeEnv !== 'production') {
-      console.log(
-        `[SocketDiag] connected sid=${socket.id} role=${user.role} rooms=${Array.from(socket.rooms).join(',')}`
-      );
-    }
 
     const initialScheduleId = parsePositiveIntId(socket.handshake.query?.scheduleId);
     if (initialScheduleId !== null) {
@@ -77,9 +72,6 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       const scheduleId = parsePositiveIntId(id);
       if (scheduleId !== null) {
         socket.join(`schedule:${scheduleId}`);
-        if (env.nodeEnv !== 'production') {
-          console.log(`[SocketDiag] sid=${socket.id} subscribed schedule:${scheduleId}`);
-        }
       }
     });
 
@@ -94,9 +86,6 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       const runId = parsePositiveIntId(id);
       if (runId !== null) {
         socket.join(`run:${runId}`);
-        if (env.nodeEnv !== 'production') {
-          console.log(`[SocketDiag] sid=${socket.id} subscribed run:${runId}`);
-        }
       }
     });
 
@@ -118,11 +107,6 @@ export function getSocketServer(): SocketIOServer | null {
 /** Broadcasts authoritative centralized clock state transitions to Web Ops and passenger sockets. */
 export function emitClockUpdate(clock: SimulationClockDto): void {
   if (!io) return;
-  if (env.nodeEnv !== 'production') {
-    console.log(
-      `[SocketDiag] emitClockUpdate env=${clock.environment} date=${clock.activeRunDate} min=${clock.simMinutesSinceMidnight.toFixed(2)} speed=${clock.speedMultiplier}x running=${clock.isRunning} ver=${clock.version}`
-    );
-  }
   const envelope = {
     eventType: 'SIMULATION_CLOCK_UPDATED',
     runDate: clock.activeRunDate,
@@ -159,12 +143,6 @@ export function emitScheduleTelemetry(
   trainRunId?: number
 ): void {
   if (!io) return;
-  if (env.nodeEnv !== 'production') {
-    const sim = payload?.simulation as { elapsedSimMinutes?: number; speedMultiplier?: number; isRunning?: boolean; phase?: string } | undefined;
-    console.log(
-      `[SocketDiag] emitTelemetry schedule=${scheduleId} run=${trainRunId ?? 'none'} phase=${sim?.phase ?? '?'} elapsed=${sim?.elapsedSimMinutes ?? '?'} speed=${sim?.speedMultiplier ?? '?'}x running=${sim?.isRunning ?? '?'}`
-    );
-  }
   const envelope = {
     eventType: 'TRAIN_POSITION_UPDATED',
     scheduleId,

@@ -99,6 +99,9 @@ export const PlatformsPage: React.FC = () => {
         stationCode,
         newPlatform,
         newGate: newGate.trim() || undefined,
+        runDate: data?.runDate,
+        runMode: data?.runMode,
+        trainRunId: selectedTrain?.trainRunId,
       }),
     onSuccess: (res) => {
       setConfirmOpen(false);
