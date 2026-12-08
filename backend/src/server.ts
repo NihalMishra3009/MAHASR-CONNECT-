@@ -1,6 +1,6 @@
 import http from 'http';
 import { createApp } from './app';
-import { env } from './config/env';
+import { assertSecureProductionConfig, env } from './config/env';
 import { pool } from './db/pool';
 import { runMigrations } from './db/migrate';
 import { seedDatabase } from './db/seed';
@@ -8,6 +8,7 @@ import { initSocketServer } from './realtime/socketServer';
 import { trainSimulator } from './services/trainSimulator';
 
 async function bootstrap() {
+  assertSecureProductionConfig();
   await runMigrations();
   await seedDatabase();
 

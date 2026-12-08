@@ -18,9 +18,15 @@ class OperationsRealtimeClient {
   private statusHandlers = new Set<StatusHandler>();
   private recentEventKeys = new Set<string>();
   private connected = false;
+  private activeToken: string | null = null;
 
-  connect(userId: string) {
-    if (this.socket) return;
+  connect(token: string) {
+    if (!token) return;
+    if (this.socket && this.activeToken === token) return;
+    if (this.socket) {
+      this.disconnect();
+    }
+    this.activeToken = token;
 
     this.socket = io(ENV.wsUrl, {
       transports: ['websocket', 'polling'],
@@ -28,15 +34,19 @@ class OperationsRealtimeClient {
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1200,
       reconnectionDelayMax: 6000,
-      query: {
-        userId,
-        role: 'OPERATIONS_ADMIN',
+      auth: {
+        token,
       },
     });
 
     this.socket.on('connect', () => {
       this.connected = true;
       this.statusHandlers.forEach((h) => h(true));
+    });
+
+    this.socket.on('connect_error', () => {
+      this.connected = false;
+      this.statusHandlers.forEach((h) => h(false));
     });
 
     this.socket.on('disconnect', () => {

@@ -2,11 +2,19 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool';
 import { requireAuth, requireOperations } from '../middleware/auth';
+import { requireIntParam } from '../middleware/validateParams';
 import { trainSimulator } from '../services/trainSimulator';
 
 const router = Router();
 
-router.get('/status/:scheduleId', async (req, res, next) => {
+const startBodySchema = z
+  .object({
+    speedMultiplier: z.number().int().min(1).max(600).optional(),
+  })
+  .optional()
+  .default({});
+
+router.get('/status/:scheduleId', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const snap = await trainSimulator.getSnapshot(scheduleId);
@@ -32,18 +40,18 @@ router.get('/status/:scheduleId', async (req, res, next) => {
   }
 });
 
-router.post('/:scheduleId/start', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/start', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const speed = typeof req.body?.speedMultiplier === 'number' ? req.body.speedMultiplier : undefined;
-    const simulation = await trainSimulator.startSimulation(scheduleId, speed);
+    const body = startBodySchema.parse(req.body);
+    const simulation = await trainSimulator.startSimulation(scheduleId, body.speedMultiplier);
     res.json({ simulation });
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/:scheduleId/pause', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/pause', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const simulation = await trainSimulator.pauseSimulation(scheduleId);
@@ -53,7 +61,7 @@ router.post('/:scheduleId/pause', requireAuth, requireOperations, async (req, re
   }
 });
 
-router.post('/:scheduleId/reset', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/reset', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const simulation = await trainSimulator.resetSimulation(scheduleId);
@@ -63,7 +71,7 @@ router.post('/:scheduleId/reset', requireAuth, requireOperations, async (req, re
   }
 });
 
-router.post('/:scheduleId/speed', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/speed', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const { speedMultiplier } = z
@@ -76,7 +84,7 @@ router.post('/:scheduleId/speed', requireAuth, requireOperations, async (req, re
   }
 });
 
-router.post('/:scheduleId/open-boarding', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/open-boarding', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const simulation = await trainSimulator.openBoarding(scheduleId, 'OPS_OR_DEMO');
@@ -86,13 +94,13 @@ router.post('/:scheduleId/open-boarding', requireAuth, requireOperations, async 
   }
 });
 
-router.post('/:scheduleId/delay', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/delay', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const body = z
       .object({
         delayMinutes: z.number().int().min(1).max(180),
-        reason: z.string().max(180).optional(),
+        reason: z.string().trim().max(180).optional(),
       })
       .parse(req.body);
     const simulation = await trainSimulator.triggerDelay(
@@ -107,13 +115,13 @@ router.post('/:scheduleId/delay', requireAuth, requireOperations, async (req, re
   }
 });
 
-router.post('/:scheduleId/platform-change', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/platform-change', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const body = z
       .object({
         newPlatform: z.number().int().min(1).max(6),
-        newGate: z.string().max(20).optional(),
+        newGate: z.string().trim().max(20).optional(),
       })
       .parse(req.body);
     const simulation = await trainSimulator.triggerPlatformChange(
@@ -128,7 +136,7 @@ router.post('/:scheduleId/platform-change', requireAuth, requireOperations, asyn
   }
 });
 
-router.post('/:scheduleId/advance', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:scheduleId/advance', requireAuth, requireOperations, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const { deltaSimMinutes } = z

@@ -392,7 +392,7 @@ export const LiveOperationsMonitorPage: React.FC = () => {
           </div>
           {recentLiveEvents.length === 0 ? (
             <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              Listening for live Socket.IO broadcasts (`simulation:tick`, `platform:changed`, `gate:scanned`).
+              Listening for live Socket.IO broadcasts (`TRAIN_POSITION_UPDATED`, `PLATFORM_CHANGED`, `PASSENGER_BOARDED`, `BOARDING_STARTED`, `TRAIN_DELAYED`, `OPERATIONAL_ANNOUNCEMENT`).
             </p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

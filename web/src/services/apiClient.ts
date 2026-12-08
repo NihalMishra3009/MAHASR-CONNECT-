@@ -1,6 +1,7 @@
 import { ENV } from '../config/env';
 import {
   GateScanResponse,
+  OpsAnalyticsResponse,
   OpsAnnouncement,
   OpsBookingRecord,
   OpsEventRecord,
@@ -204,6 +205,11 @@ class OperationsApiClient {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  // Operational Analytics (Full Server-Side Aggregation)
+  getAnalytics() {
+    return this.request<OpsAnalyticsResponse>('/api/operations/analytics');
   }
 
   // Operational Event Audit Log

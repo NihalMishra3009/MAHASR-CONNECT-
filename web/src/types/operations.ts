@@ -121,6 +121,20 @@ export interface OpsEventRecord {
   createdAt: string;
 }
 
+export interface OpsAnalyticsResponse {
+  bookingSummary: {
+    totalRecords: number;
+    nonCancelledCount: number;
+    totalRevenueInr: number;
+    byJourneyState: Record<string, number>;
+  };
+  eventSummary: {
+    totalEvents: number;
+    byEventType: Record<string, number>;
+  };
+  generatedAt: string;
+}
+
 export interface OpsTrainDetail {
   scheduleId: number;
   trainId: number;

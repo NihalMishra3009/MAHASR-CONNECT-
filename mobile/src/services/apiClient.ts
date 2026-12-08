@@ -32,9 +32,24 @@ export class ApiError extends Error {
 
 class MahsrApiClient {
   private token: string | null = null;
+  private onUnauthorized: (() => void) | null = null;
 
   setToken(token: string | null) {
     this.token = token;
+  }
+
+  setUnauthorizedHandler(handler: (() => void) | null) {
+    this.onUnauthorized = handler;
+  }
+
+  private isPublicAuthEndpoint(path: string): boolean {
+    return (
+      path.startsWith('/api/auth/login') ||
+      path.startsWith('/api/auth/register') ||
+      path.startsWith('/api/auth/guest') ||
+      path.startsWith('/api/auth/firebase-phone') ||
+      path.startsWith('/api/auth/otp/')
+    );
   }
 
   private async request<T>(
@@ -46,6 +61,7 @@ class MahsrApiClient {
       ...(options.headers as Record<string, string> | undefined),
     };
 
+    const hadToken = Boolean(this.token);
     if (this.token) {
       headers.Authorization = `Bearer ${this.token}`;
     }
@@ -64,6 +80,9 @@ class MahsrApiClient {
     }
 
     if (!res.ok) {
+      if (res.status === 401 && hadToken && !this.isPublicAuthEndpoint(path) && this.onUnauthorized) {
+        this.onUnauthorized();
+      }
       throw new ApiError(
         (json.error as string) || `Request failed (${res.status})`,
         res.status,

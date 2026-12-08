@@ -17,36 +17,43 @@ class RealtimeClient {
   private listeners = new Set<EventListener>();
   private connectionListeners = new Set<ConnectionListener>();
   private subscribedSchedules = new Set<number>();
-  private currentUserId: string | null = null;
+  private currentToken: string | null = null;
   private isConnected = false;
 
-  connect(userId: string | null) {
-    this.currentUserId = userId;
-    if (this.socket) {
-      if (userId) {
-        this.socket.emit('subscribe:user', userId);
-      }
+  connect(token: string | null) {
+    if (!token) {
+      this.disconnect();
       return;
     }
 
+    if (this.socket && this.currentToken === token) {
+      return;
+    }
+    if (this.socket) {
+      this.disconnect();
+    }
+
+    this.currentToken = token;
     this.socket = io(API_BASE_URL, {
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1500,
       reconnectionDelayMax: 8000,
-      query: userId ? { userId } : {},
+      auth: { token },
     });
 
     this.socket.on('connect', () => {
       this.isConnected = true;
       this.connectionListeners.forEach((cb) => cb(true));
-      if (this.currentUserId) {
-        this.socket?.emit('subscribe:user', this.currentUserId);
-      }
       this.subscribedSchedules.forEach((sid) => {
         this.socket?.emit('subscribe:schedule', sid);
       });
+    });
+
+    this.socket.on('connect_error', () => {
+      this.isConnected = false;
+      this.connectionListeners.forEach((cb) => cb(false));
     });
 
     this.socket.on('disconnect', () => {
@@ -60,11 +67,13 @@ class RealtimeClient {
   }
 
   disconnect() {
+    this.currentToken = null;
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
     }
     this.isConnected = false;
+    this.connectionListeners.forEach((cb) => cb(false));
   }
 
   subscribeSchedule(scheduleId: number) {

@@ -163,14 +163,19 @@ describe('MAHSR Connect Backend API & Engines', () => {
       });
     assert.equal(dupRes.status, 409);
 
-    // Validate real QR payload
-    const validQr = await request(app).post('/api/tickets/validate').send({ qrPayload });
+    // Validate real QR payload (authenticated owner read-only check)
+    const validQr = await request(app)
+      .post('/api/tickets/validate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ qrPayload });
     assert.equal(validQr.status, 200);
     assert.equal(validQr.body.valid, true);
+    assert.equal(validQr.body.readOnly, true);
 
     // Tampered QR payload must be rejected
     const badQr = await request(app)
       .post('/api/tickets/validate')
+      .set('Authorization', `Bearer ${token}`)
       .send({ qrPayload: qrPayload.slice(0, -4) + 'dead' });
     assert.equal(badQr.status, 400);
     assert.equal(badQr.body.valid, false);

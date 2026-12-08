@@ -38,6 +38,9 @@ export const BookingConfirmationScreen: React.FC = () => {
     apiClient
       .getBooking(bookingId)
       .then((res) => setBooking(res.booking))
+      .catch(() => {
+        // Ignore offline/network error so loading state settles cleanly
+      })
       .finally(() => setLoading(false));
   }, [bookingId, setSelectedBookingId]);
 

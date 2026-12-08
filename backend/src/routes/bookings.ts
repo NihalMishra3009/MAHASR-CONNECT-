@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool';
 import { requireAuth, requireOperations } from '../middleware/auth';
-import { emitScheduleEvent, emitUserEvent } from '../realtime/socketServer';
+import { requireUuidParam } from '../middleware/validateParams';
+import { emitOperationsEvent, emitUserEvent } from '../realtime/socketServer';
 import { transitionBookingState } from '../services/journeyState';
 import { createNotification } from '../services/notificationService';
 import { createSignedQrTicket } from '../services/qrTicket';
@@ -538,7 +539,7 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 });
 
-router.get('/:id', requireAuth, async (req, res, next) => {
+router.get('/:id', requireAuth, requireUuidParam('id'), async (req, res, next) => {
   try {
     const detail = await fetchBookingDetail(String(req.params.id), req.user!.userId);
     if (!detail) {
@@ -551,7 +552,7 @@ router.get('/:id', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/:id/arrive-station', requireAuth, async (req, res, next) => {
+router.post('/:id/arrive-station', requireAuth, requireUuidParam('id'), async (req, res, next) => {
   try {
     const bookingId = String(req.params.id);
     const userId = req.user!.userId;
@@ -582,7 +583,7 @@ router.post('/:id/arrive-station', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/:id/board', requireAuth, requireOperations, async (req, res, next) => {
+router.post('/:id/board', requireAuth, requireOperations, requireUuidParam('id'), async (req, res, next) => {
   try {
     const bookingId = String(req.params.id);
 
@@ -667,11 +668,15 @@ router.post('/:id/board', requireAuth, requireOperations, async (req, res, next)
     });
 
     const detail = await fetchBookingDetail(bookingId, result.user_id);
-    emitScheduleEvent(result.schedule_id, 'PASSENGER_BOARDED', {
-      bookingId,
-      scheduleId: result.schedule_id,
-      platform: result.assigned_platform,
-    });
+    emitOperationsEvent(
+      'PASSENGER_BOARDED',
+      {
+        bookingId,
+        scheduleId: result.schedule_id,
+        platform: result.assigned_platform,
+      },
+      result.schedule_id
+    );
     emitUserEvent(result.user_id, 'PASSENGER_BOARDED', { booking: detail });
 
     res.json({ booking: detail });
@@ -680,7 +685,7 @@ router.post('/:id/board', requireAuth, requireOperations, async (req, res, next)
   }
 });
 
-router.post('/:id/cancel', requireAuth, async (req, res, next) => {
+router.post('/:id/cancel', requireAuth, requireUuidParam('id'), async (req, res, next) => {
   try {
     const bookingId = String(req.params.id);
     const userId = req.user!.userId;
@@ -718,11 +723,16 @@ router.post('/:id/cancel', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/:id/assistance', requireAuth, async (req, res, next) => {
+const assistanceSchema = z.object({
+  note: z.string().trim().min(1).max(240).optional(),
+});
+
+router.post('/:id/assistance', requireAuth, requireUuidParam('id'), async (req, res, next) => {
   try {
     const bookingId = String(req.params.id);
     const userId = req.user!.userId;
-    const note = typeof req.body?.note === 'string' ? req.body.note.slice(0, 240) : 'Wheelchair & step-free escort requested';
+    const body = assistanceSchema.parse(req.body ?? {});
+    const note = body.note || 'Wheelchair & step-free escort requested';
 
     const updated = await query(
       `UPDATE bookings

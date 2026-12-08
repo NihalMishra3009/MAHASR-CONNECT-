@@ -20,25 +20,18 @@ export const OperationsReportsPage: React.FC = () => {
     refetchInterval: 10000,
   });
 
-  const bookingsQuery = useQuery({
-    queryKey: ['ops', 'reports', 'bookings'],
-    queryFn: () => opsApi.getBookings({ limit: 100, page: 1 }),
+  const analyticsQuery = useQuery({
+    queryKey: ['ops', 'analytics'],
+    queryFn: () => opsApi.getAnalytics(),
     refetchInterval: 15000,
   });
 
-  const eventsQuery = useQuery({
-    queryKey: ['ops', 'reports', 'events'],
-    queryFn: () => opsApi.getEvents(),
-    refetchInterval: 15000,
-  });
-
-  const loading = overviewQuery.isLoading || bookingsQuery.isLoading || eventsQuery.isLoading;
-  const error = overviewQuery.error || bookingsQuery.error || eventsQuery.error;
+  const loading = overviewQuery.isLoading || analyticsQuery.isLoading;
+  const error = overviewQuery.error || analyticsQuery.error;
 
   const trains = overviewQuery.data?.trains ?? [];
   const kpis = overviewQuery.data?.kpis;
-  const bookings = bookingsQuery.data?.bookings ?? [];
-  const events = eventsQuery.data?.events ?? [];
+  const analytics = analyticsQuery.data;
 
   const stats = useMemo(() => {
     const totalTrains = trains.length || 1;
@@ -54,19 +47,12 @@ export const OperationsReportsPage: React.FC = () => {
       ? Math.round((kpis.onTimeTrains / Math.max(1, kpis.totalScheduledTrains)) * 100)
       : 100;
 
-    const bookingByState: Record<string, number> = {};
-    let totalRevenueInr = 0;
-    bookings.forEach((b) => {
-      bookingByState[b.journeyState] = (bookingByState[b.journeyState] || 0) + 1;
-      if (b.journeyState !== 'CANCELLED') {
-        totalRevenueInr += b.totalFareInr || 0;
-      }
-    });
-
-    const eventCounts: Record<string, number> = {};
-    events.forEach((ev) => {
-      eventCounts[ev.eventType] = (eventCounts[ev.eventType] || 0) + 1;
-    });
+    const bookingByState = analytics?.bookingSummary.byJourneyState ?? {};
+    const totalRevenueInr = analytics?.bookingSummary.totalRevenueInr ?? 0;
+    const totalBookingsCount = analytics?.bookingSummary.nonCancelledCount ?? kpis?.passengerBookings ?? 0;
+    const totalRecordsCount = analytics?.bookingSummary.totalRecords ?? 0;
+    const eventCounts = analytics?.eventSummary.byEventType ?? {};
+    const totalEventsCount = analytics?.eventSummary.totalEvents ?? 0;
 
     const trainChart = trains.map((t) => ({
       name: t.trainNumber,
@@ -86,12 +72,15 @@ export const OperationsReportsPage: React.FC = () => {
       maxDelayMin,
       onTimePct,
       totalRevenueInr,
+      totalBookingsCount,
+      totalRecordsCount,
       bookingByState,
       eventCounts,
+      totalEventsCount,
       trainChart,
       stateChart,
     };
-  }, [trains, kpis, bookings, events]);
+  }, [trains, kpis, analytics]);
 
   const handleExportCsv = () => {
     const header = [
@@ -229,7 +218,7 @@ export const OperationsReportsPage: React.FC = () => {
           <span className="kpi-label">Passenger Bookings</span>
           <span className="kpi-value">{kpis.passengerBookings}</span>
           <span className="kpi-meta">
-            ₹{stats.totalRevenueInr.toLocaleString('en-IN')} sampled ({bookings.length} recent records)
+            ₹{stats.totalRevenueInr.toLocaleString('en-IN')} total corridor revenue ({stats.totalBookingsCount} active bookings)
           </span>
         </div>
 
@@ -245,7 +234,7 @@ export const OperationsReportsPage: React.FC = () => {
 
         <div className="kpi-card">
           <span className="kpi-label">Logged Audit Events</span>
-          <span className="kpi-value">{events.length}</span>
+          <span className="kpi-value">{stats.totalEventsCount}</span>
           <span className="kpi-meta">Operational & simulator history</span>
         </div>
       </div>
@@ -283,7 +272,7 @@ export const OperationsReportsPage: React.FC = () => {
           <div className="card-header">
             <span className="card-title">Passenger Booking Lifecycle Distribution</span>
             <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Sampled: {bookings.length} bookings
+              Total: {stats.totalRecordsCount} bookings
             </span>
           </div>
           {stats.stateChart.length === 0 ? (
@@ -364,7 +353,7 @@ export const OperationsReportsPage: React.FC = () => {
           <div className="card-header">
             <span className="card-title">Operational Activity Breakdown (Persisted Events)</span>
             <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {events.length} total
+              {stats.totalEventsCount} total
             </span>
           </div>
           {Object.keys(stats.eventCounts).length === 0 ? (

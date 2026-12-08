@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool';
 import { optionalAuth } from '../middleware/auth';
+import { requireIntParam } from '../middleware/validateParams';
 import { trainSimulator } from '../services/trainSimulator';
 
 const router = Router();
@@ -188,7 +189,7 @@ router.get('/search', async (req, res, next) => {
   }
 });
 
-router.get('/:scheduleId', async (req, res, next) => {
+router.get('/:scheduleId', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     if (Number.isNaN(scheduleId)) {
@@ -286,7 +287,7 @@ router.get('/:scheduleId', async (req, res, next) => {
   }
 });
 
-router.get('/:scheduleId/seats', optionalAuth, async (req, res, next) => {
+router.get('/:scheduleId/seats', optionalAuth, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const travelDate =

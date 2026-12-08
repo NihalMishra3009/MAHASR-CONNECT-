@@ -327,8 +327,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
-    if (user?.id) {
-      realtimeClient.connect(user.id);
+    if (token && user?.id) {
+      realtimeClient.connect(token);
     } else {
       realtimeClient.disconnect();
     }
@@ -436,6 +436,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     prevBookingStatesRef.current.clear();
     hasHydratedBookingsRef.current = false;
   }, []);
+
+  const handlingUnauthorizedRef = useRef(false);
+  useEffect(() => {
+    handlingUnauthorizedRef.current = false;
+  }, [token]);
+
+  useEffect(() => {
+    apiClient.setUnauthorizedHandler(() => {
+      if (handlingUnauthorizedRef.current) return;
+      handlingUnauthorizedRef.current = true;
+      void signOut();
+    });
+    return () => apiClient.setUnauthorizedHandler(null);
+  }, [signOut]);
 
   const setLanguage = useCallback(
     async (lang: LanguageCode) => {

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../db/pool';
 import { requireAuth } from '../middleware/auth';
+import { requireUuidParam } from '../middleware/validateParams';
 
 const router = Router();
 
@@ -34,7 +35,7 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 });
 
-router.patch('/:id/read', requireAuth, async (req, res, next) => {
+router.patch('/:id/read', requireAuth, requireUuidParam('id'), async (req, res, next) => {
   try {
     const updated = await query(
       `UPDATE notifications SET is_read = TRUE WHERE id = $1 AND user_id = $2 RETURNING id`,

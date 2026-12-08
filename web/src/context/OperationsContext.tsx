@@ -132,7 +132,7 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   // Realtime WebSocket synchronization + stale detection + reconnection refresh
   useEffect(() => {
-    if (!user || user.role !== 'OPERATIONS_ADMIN') {
+    if (!token || !user || user.role !== 'OPERATIONS_ADMIN') {
       opsRealtime.disconnect();
       return;
     }
@@ -169,7 +169,7 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     });
 
-    opsRealtime.connect(user.id);
+    opsRealtime.connect(token);
 
     // Stale detection & fallback polling if WS disconnects
     const interval = setInterval(() => {
@@ -184,7 +184,7 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       unsubEvents();
       clearInterval(interval);
     };
-  }, [user, queryClient]);
+  }, [token, user, queryClient]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const res = await opsApi.login(email, password);

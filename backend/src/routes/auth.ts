@@ -291,8 +291,15 @@ router.get('/me', requireAuth, async (req, res, next) => {
 router.patch('/preferences', requireAuth, async (req, res, next) => {
   try {
     const body = preferencesSchema.parse(req.body);
-    const current = await query(
-      `SELECT full_name, phone, preferred_language, notification_prefs, accessibility_prefs
+    const current = await query<{
+      full_name: string;
+      phone: string | null;
+      phone_verified: boolean;
+      preferred_language: string;
+      notification_prefs: Record<string, unknown>;
+      accessibility_prefs: Record<string, unknown>;
+    }>(
+      `SELECT full_name, phone, phone_verified, preferred_language, notification_prefs, accessibility_prefs
        FROM users WHERE id = $1`,
       [req.user!.userId]
     );
@@ -304,20 +311,29 @@ router.patch('/preferences', requireAuth, async (req, res, next) => {
     const nextNotif = { ...(row.notification_prefs as object), ...(body.notificationPrefs ?? {}) };
     const nextAccess = { ...(row.accessibility_prefs as object), ...(body.accessibilityPrefs ?? {}) };
 
+    const nextPhone =
+      body.phone !== undefined ? (body.phone.trim().length > 0 ? body.phone.trim() : null) : row.phone;
+    const prevComparable = row.phone ? normalizePhoneE164(row.phone) ?? row.phone.trim() : null;
+    const nextComparable = nextPhone ? normalizePhoneE164(nextPhone) ?? nextPhone : null;
+    const phoneChanged = body.phone !== undefined && nextComparable !== prevComparable;
+    const nextPhoneVerified = phoneChanged ? false : Boolean(row.phone_verified);
+
     const updated = await query(
       `UPDATE users
        SET full_name = $2,
            phone = $3,
-           preferred_language = $4,
-           notification_prefs = $5,
-           accessibility_prefs = $6,
+           phone_verified = $4,
+           preferred_language = $5,
+           notification_prefs = $6,
+           accessibility_prefs = $7,
            updated_at = NOW()
        WHERE id = $1
        RETURNING id, email, phone, phone_verified, full_name, is_guest, role, preferred_language, notification_prefs, accessibility_prefs, created_at`,
       [
         req.user!.userId,
         body.fullName?.trim() ?? row.full_name,
-        body.phone !== undefined ? body.phone : row.phone,
+        nextPhone,
+        nextPhoneVerified,
         body.preferredLanguage ?? row.preferred_language,
         JSON.stringify(nextNotif),
         JSON.stringify(nextAccess),

@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool';
 import { requireAuth, requireOperations } from '../middleware/auth';
-import { emitScheduleEvent, emitUserEvent, getSocketServer } from '../realtime/socketServer';
+import { requireIntParam, requireUuidParam } from '../middleware/validateParams';
+import { emitOperationsEvent, emitUserEvent, getSocketServer } from '../realtime/socketServer';
 import { transitionBookingState } from '../services/journeyState';
 import { createNotification, NotificationEventType } from '../services/notificationService';
 import { verifySignedQrTicket } from '../services/qrTicket';
@@ -228,6 +229,7 @@ router.get('/trains', async (_req, res, next) => {
          s.departure_time_ist, s.arrival_time_ist, s.duration_minutes,
          r.origin_station_code as origin_code, orig.name as origin_name,
          r.destination_station_code as dest_code, dest.name as dest_name,
+         ts_orig.default_platform as origin_platform, ts_orig.default_gate as origin_gate,
          ss.is_running, ss.speed_multiplier, ss.elapsed_sim_minutes, ss.progress_ratio,
          ss.current_km, ss.current_speed_kmh, ss.current_station_code, ss.next_station_code,
          ss.eta_next_station_min, ss.eta_destination_min, ss.delay_minutes,
@@ -239,6 +241,7 @@ router.get('/trains', async (_req, res, next) => {
        JOIN routes r ON r.id = t.route_id
        JOIN stations orig ON orig.code = r.origin_station_code
        JOIN stations dest ON dest.code = r.destination_station_code
+       LEFT JOIN train_stops ts_orig ON ts_orig.schedule_id = s.id AND ts_orig.station_id = orig.id
        LEFT JOIN simulation_states ss ON ss.schedule_id = s.id
        ORDER BY s.departure_time_ist ASC`
     );
@@ -260,6 +263,8 @@ router.get('/trains', async (_req, res, next) => {
         originName: r.origin_name,
         destinationCode: r.dest_code,
         destinationName: r.dest_name,
+        assignedPlatform: r.active_platform ?? r.origin_platform ?? 1,
+        boardingGate: r.origin_gate,
         stopsCount: parseInt(r.stops_count, 10),
         bookingCount: parseInt(r.booking_count, 10),
         simulation: {
@@ -293,7 +298,7 @@ router.get('/trains', async (_req, res, next) => {
 /**
  * GET /api/operations/trains/:scheduleId
  */
-router.get('/trains/:scheduleId', async (req, res, next) => {
+router.get('/trains/:scheduleId', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     if (Number.isNaN(scheduleId)) {
@@ -636,7 +641,12 @@ router.post('/platforms/assign', async (req, res, next) => {
 router.get('/bookings', async (req, res, next) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    const scheduleId = req.query.scheduleId ? parseInt(String(req.query.scheduleId), 10) : null;
+    const rawScheduleId = req.query.scheduleId !== undefined ? String(req.query.scheduleId).trim() : '';
+    if (rawScheduleId && !/^[1-9]\d*$/.test(rawScheduleId)) {
+      res.status(400).json({ error: 'Invalid scheduleId query parameter', code: 'INVALID_PARAMETER' });
+      return;
+    }
+    const scheduleId = rawScheduleId ? parseInt(rawScheduleId, 10) : null;
     const originCode = typeof req.query.originCode === 'string' ? req.query.originCode.trim().toUpperCase() : '';
     const destinationCode =
       typeof req.query.destinationCode === 'string' ? req.query.destinationCode.trim().toUpperCase() : '';
@@ -774,7 +784,7 @@ router.get('/bookings', async (req, res, next) => {
 /**
  * GET /api/operations/bookings/:id
  */
-router.get('/bookings/:id', async (req, res, next) => {
+router.get('/bookings/:id', requireUuidParam('id'), async (req, res, next) => {
   try {
     const bookingId = String(req.params.id);
     const bRes = await query(
@@ -1101,13 +1111,17 @@ router.post('/gate/scan', async (req, res, next) => {
     }
 
     const b = found.row;
-    emitScheduleEvent(b.schedule_id, 'PASSENGER_BOARDED', {
-      bookingId: b.booking_id,
-      bookingRef: b.booking_ref,
-      scheduleId: b.schedule_id,
-      platform: b.assigned_platform,
-      gate: found.usedGate,
-    });
+    emitOperationsEvent(
+      'PASSENGER_BOARDED',
+      {
+        bookingId: b.booking_id,
+        bookingRef: b.booking_ref,
+        scheduleId: b.schedule_id,
+        platform: b.assigned_platform,
+        gate: found.usedGate,
+      },
+      b.schedule_id
+    );
     emitUserEvent(b.user_id, 'PASSENGER_BOARDED', {
       bookingId: b.booking_id,
       journeyState: 'ONBOARD',
@@ -1340,12 +1354,71 @@ router.post('/announcements', async (req, res, next) => {
 });
 
 /**
+ * GET /api/operations/analytics
+ * Server-side PostgreSQL aggregations across all bookings and events (avoids client-side pagination truncation).
+ */
+router.get('/analytics', async (_req, res, next) => {
+  try {
+    const [bookingAggRes, bookingRevenueRes, eventAggRes] = await Promise.all([
+      query<{ journey_state: string; count: string }>(
+        `SELECT journey_state, COUNT(*) as count FROM bookings GROUP BY journey_state`
+      ),
+      query<{ total_records: string; non_cancelled_count: string; total_revenue_inr: string }>(
+        `SELECT
+           COUNT(*) as total_records,
+           COUNT(*) FILTER (WHERE journey_state != 'CANCELLED') as non_cancelled_count,
+           COALESCE(SUM(total_fare_inr) FILTER (WHERE journey_state != 'CANCELLED'), 0) as total_revenue_inr
+         FROM bookings`
+      ),
+      query<{ event_type: string; count: string }>(
+        `SELECT event_type, COUNT(*) as count FROM simulation_events GROUP BY event_type`
+      ),
+    ]);
+
+    const bookingByState: Record<string, number> = {};
+    for (const row of bookingAggRes.rows) {
+      bookingByState[row.journey_state] = parseInt(row.count, 10);
+    }
+
+    const eventCounts: Record<string, number> = {};
+    let totalEventsCount = 0;
+    for (const row of eventAggRes.rows) {
+      const cnt = parseInt(row.count, 10);
+      eventCounts[row.event_type] = cnt;
+      totalEventsCount += cnt;
+    }
+
+    const revRow = bookingRevenueRes.rows[0];
+    res.json({
+      bookingSummary: {
+        totalRecords: parseInt(revRow?.total_records || '0', 10),
+        nonCancelledCount: parseInt(revRow?.non_cancelled_count || '0', 10),
+        totalRevenueInr: parseInt(revRow?.total_revenue_inr || '0', 10),
+        byJourneyState: bookingByState,
+      },
+      eventSummary: {
+        totalEvents: totalEventsCount,
+        byEventType: eventCounts,
+      },
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * GET /api/operations/events
  * Operational Event Audit Log
  */
 router.get('/events', async (req, res, next) => {
   try {
-    const scheduleId = req.query.scheduleId ? parseInt(String(req.query.scheduleId), 10) : null;
+    const rawScheduleId = req.query.scheduleId !== undefined ? String(req.query.scheduleId).trim() : '';
+    if (rawScheduleId && !/^[1-9]\d*$/.test(rawScheduleId)) {
+      res.status(400).json({ error: 'Invalid scheduleId query parameter', code: 'INVALID_PARAMETER' });
+      return;
+    }
+    const scheduleId = rawScheduleId ? parseInt(rawScheduleId, 10) : null;
     const eventType = typeof req.query.eventType === 'string' ? req.query.eventType.trim() : '';
 
     const clauses: string[] = [];
@@ -1390,21 +1463,28 @@ router.get('/events', async (req, res, next) => {
   }
 });
 
+const opsSimStartSchema = z
+  .object({
+    speedMultiplier: z.number().int().min(1).max(600).optional(),
+  })
+  .optional()
+  .default({});
+
 /**
  * Role-protected Operations Simulator Endpoints (OPERATIONS_ADMIN enforced)
  */
-router.post('/simulator/:scheduleId/start', async (req, res, next) => {
+router.post('/simulator/:scheduleId/start', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const speed = typeof req.body?.speedMultiplier === 'number' ? req.body.speedMultiplier : undefined;
-    const simulation = await trainSimulator.startSimulation(scheduleId, speed);
+    const body = opsSimStartSchema.parse(req.body);
+    const simulation = await trainSimulator.startSimulation(scheduleId, body.speedMultiplier);
     res.json({ simulation });
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/simulator/:scheduleId/pause', async (req, res, next) => {
+router.post('/simulator/:scheduleId/pause', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const simulation = await trainSimulator.pauseSimulation(scheduleId);
@@ -1414,7 +1494,7 @@ router.post('/simulator/:scheduleId/pause', async (req, res, next) => {
   }
 });
 
-router.post('/simulator/:scheduleId/reset', async (req, res, next) => {
+router.post('/simulator/:scheduleId/reset', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const simulation = await trainSimulator.resetSimulation(scheduleId);
@@ -1424,7 +1504,7 @@ router.post('/simulator/:scheduleId/reset', async (req, res, next) => {
   }
 });
 
-router.post('/simulator/:scheduleId/speed', async (req, res, next) => {
+router.post('/simulator/:scheduleId/speed', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const { speedMultiplier } = z
@@ -1437,7 +1517,7 @@ router.post('/simulator/:scheduleId/speed', async (req, res, next) => {
   }
 });
 
-router.post('/simulator/:scheduleId/open-boarding', async (req, res, next) => {
+router.post('/simulator/:scheduleId/open-boarding', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const simulation = await trainSimulator.openBoarding(
@@ -1450,13 +1530,13 @@ router.post('/simulator/:scheduleId/open-boarding', async (req, res, next) => {
   }
 });
 
-router.post('/simulator/:scheduleId/delay', async (req, res, next) => {
+router.post('/simulator/:scheduleId/delay', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const body = z
       .object({
         delayMinutes: z.number().int().min(1).max(180),
-        reason: z.string().max(180).optional(),
+        reason: z.string().trim().max(180).optional(),
       })
       .parse(req.body);
     const simulation = await trainSimulator.triggerDelay(
@@ -1471,7 +1551,7 @@ router.post('/simulator/:scheduleId/delay', async (req, res, next) => {
   }
 });
 
-router.post('/simulator/:scheduleId/advance', async (req, res, next) => {
+router.post('/simulator/:scheduleId/advance', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const { deltaSimMinutes } = z
@@ -1489,7 +1569,7 @@ router.post('/simulator/:scheduleId/advance', async (req, res, next) => {
  * Deterministically advances a train to the APPROACHING phase (~88% of schedule duration)
  * if it is not already there, using the central Train Simulator Engine.
  */
-router.post('/simulator/:scheduleId/trigger-approach', async (req, res, next) => {
+router.post('/simulator/:scheduleId/trigger-approach', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const snap = await trainSimulator.getSnapshot(scheduleId);

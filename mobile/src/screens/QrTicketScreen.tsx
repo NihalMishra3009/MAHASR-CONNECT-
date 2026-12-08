@@ -45,6 +45,9 @@ export const QrTicketScreen: React.FC = () => {
     apiClient
       .getBooking(bookingId)
       .then((res) => setBooking(res.booking))
+      .catch(() => {
+        // Keep context cached booking if network request fails
+      })
       .finally(() => setLoading(false));
   }, [bookingId, bookings]);
 

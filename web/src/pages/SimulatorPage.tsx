@@ -93,9 +93,7 @@ export const SimulatorPage: React.FC = () => {
     const running = trains.filter((t) => t.simulation.isRunning).length;
     const boarding = trains.filter((t) => t.simulation.boardingStatus === 'OPEN').length;
     const scheduled = trains.filter((t) => t.simulation.phase === 'SCHEDULED').length;
-    const enRoute = trains.filter((t) =>
-      ['DEPARTED', 'EN_ROUTE'].includes(t.simulation.phase)
-    ).length;
+    const enRoute = trains.filter((t) => t.simulation.phase === 'EN_ROUTE').length;
     const approaching = trains.filter((t) => t.simulation.phase === 'APPROACHING').length;
     const arrived = trains.filter((t) => t.simulation.phase === 'ARRIVED').length;
     const delayed = trains.filter((t) => t.simulation.delayMinutes > 0).length;

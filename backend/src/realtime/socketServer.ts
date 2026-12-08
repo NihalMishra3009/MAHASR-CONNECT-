@@ -1,9 +1,27 @@
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { env } from '../config/env';
+import { AuthPayload, verifyAuthToken } from '../middleware/auth';
 import { RealtimeEventType } from '../types/domain';
 
 let io: SocketIOServer | null = null;
+
+function extractHandshakeToken(socket: Socket): string | null {
+  const authToken = socket.handshake.auth?.token;
+  if (typeof authToken === 'string' && authToken.trim().length > 0) {
+    return authToken.trim().replace(/^Bearer\s+/i, '');
+  }
+  const header = socket.handshake.headers.authorization;
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    return header.slice(7).trim();
+  }
+  return null;
+}
+
+function parsePositiveIntId(raw: unknown): number | null {
+  const n = typeof raw === 'number' ? raw : parseInt(String(raw ?? ''), 10);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
 
 export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   io = new SocketIOServer(httpServer, {
@@ -14,29 +32,47 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     transports: ['websocket', 'polling'],
   });
 
-  io.on('connection', (socket: Socket) => {
-    const { userId, scheduleId, role } = socket.handshake.query;
+  // Enforce authenticated JWT on all Socket.IO connections
+  io.use((socket, next) => {
+    const token = extractHandshakeToken(socket);
+    if (!token) {
+      next(new Error('UNAUTHORIZED: Authentication token required'));
+      return;
+    }
+    try {
+      const user = verifyAuthToken(token);
+      socket.data.user = user;
+      next();
+    } catch {
+      next(new Error('UNAUTHORIZED: Invalid or expired token'));
+    }
+  });
 
-    if (typeof userId === 'string' && userId.length > 0) {
-      socket.join(`user:${userId}`);
-    }
-    if (typeof scheduleId === 'string' && scheduleId.length > 0) {
-      socket.join(`schedule:${scheduleId}`);
-    }
-    if (role === 'OPERATIONS_ADMIN') {
+  io.on('connection', (socket: Socket) => {
+    const user = socket.data.user as AuthPayload;
+    // Join user & operations rooms strictly from verified JWT claims (never handshake query)
+    socket.join(`user:${user.userId}`);
+    if (user.role === 'OPERATIONS_ADMIN') {
       socket.join('operations');
     }
 
+    const initialScheduleId = parsePositiveIntId(socket.handshake.query?.scheduleId);
+    if (initialScheduleId !== null) {
+      socket.join(`schedule:${initialScheduleId}`);
+    }
+
     socket.on('subscribe:schedule', (id: number | string) => {
-      socket.join(`schedule:${id}`);
+      const scheduleId = parsePositiveIntId(id);
+      if (scheduleId !== null) {
+        socket.join(`schedule:${scheduleId}`);
+      }
     });
 
     socket.on('unsubscribe:schedule', (id: number | string) => {
-      socket.leave(`schedule:${id}`);
-    });
-
-    socket.on('subscribe:user', (id: string) => {
-      if (id) socket.join(`user:${id}`);
+      const scheduleId = parsePositiveIntId(id);
+      if (scheduleId !== null) {
+        socket.leave(`schedule:${scheduleId}`);
+      }
     });
   });
 
@@ -62,6 +98,21 @@ export function emitScheduleEvent(
   io.to(`schedule:${scheduleId}`).emit(eventType, envelope);
   io.to(`schedule:${scheduleId}`).emit('mahsr:event', envelope);
   io.to('operations').emit('mahsr:event', envelope);
+}
+
+/** Emits privileged booking/gate payloads strictly to verified OPERATIONS_ADMIN sockets. */
+export function emitOperationsEvent(
+  eventType: RealtimeEventType | 'OPERATIONAL_ANNOUNCEMENT',
+  payload: Record<string, unknown>,
+  scheduleId?: number
+): void {
+  if (!io) return;
+  io.to('operations').emit('mahsr:event', {
+    eventType,
+    ...(scheduleId !== undefined ? { scheduleId } : {}),
+    timestamp: new Date().toISOString(),
+    payload,
+  });
 }
 
 export function emitUserEvent(

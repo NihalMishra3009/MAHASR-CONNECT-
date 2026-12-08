@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool';
 import { requireAuth } from '../middleware/auth';
+import { requireUuidParam } from '../middleware/validateParams';
 import { verifySignedQrTicket } from '../services/qrTicket';
 
 const router = Router();
@@ -10,7 +11,7 @@ const validateSchema = z.object({
   qrPayload: z.string().min(10),
 });
 
-router.get('/booking/:bookingId', requireAuth, async (req, res, next) => {
+router.get('/booking/:bookingId', requireAuth, requireUuidParam('bookingId'), async (req, res, next) => {
   try {
     const bookingId = String(req.params.bookingId);
     const resDb = await query(
@@ -79,7 +80,7 @@ router.get('/booking/:bookingId', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/validate', async (req, res, next) => {
+router.post('/validate', requireAuth, async (req, res, next) => {
   try {
     const body = validateSchema.parse(req.body);
     const sigCheck = verifySignedQrTicket(body.qrPayload);
@@ -95,7 +96,7 @@ router.post('/validate', async (req, res, next) => {
 
     const dbRes = await query(
       `SELECT tk.id, tk.ticket_code, tk.status, tk.qr_signature,
-              b.id as booking_id, b.booking_ref, b.journey_state, b.assigned_platform, b.boarding_gate,
+              b.id as booking_id, b.user_id, b.booking_ref, b.journey_state, b.assigned_platform, b.boarding_gate,
               t.train_number, t.train_name
        FROM tickets tk
        JOIN bookings b ON b.id = tk.booking_id
@@ -109,12 +110,21 @@ router.post('/validate', async (req, res, next) => {
       res.status(404).json({
         valid: false,
         code: 'INVALID_TICKET',
-        reason: 'Ticket not found in MAHSR registry',
+        reason: 'Ticket not found in PRAVAHA registry',
       });
       return;
     }
 
     const row = dbRes.rows[0];
+    if (req.user!.role !== 'OPERATIONS_ADMIN' && row.user_id !== req.user!.userId) {
+      res.status(403).json({
+        valid: false,
+        code: 'FORBIDDEN',
+        error: 'You do not have permission to verify this ticket',
+      });
+      return;
+    }
+
     if (row.qr_signature !== sigCheck.signature) {
       res.status(400).json({
         valid: false,
@@ -127,16 +137,17 @@ router.post('/validate', async (req, res, next) => {
     if (row.status === 'CANCELLED' || row.journey_state === 'CANCELLED') {
       res.status(409).json({
         valid: false,
+        code: 'CANCELLED_BOOKING',
         reason: 'Ticket has been cancelled',
         ticketStatus: row.status,
       });
       return;
     }
 
-    await query(`UPDATE tickets SET validated_at = NOW() WHERE id = $1`, [row.id]);
-
+    // Read-only signature verification: validated_at is mutated exclusively by operator gate scan
     res.json({
       valid: true,
+      readOnly: true,
       ticket: {
         ticketCode: row.ticket_code,
         bookingId: row.booking_id,
