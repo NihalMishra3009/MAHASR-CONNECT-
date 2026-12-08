@@ -1,6 +1,12 @@
-import type { BoardingStatus, JourneyState, TrainPhase } from '@pravaha/contracts';
+import type {
+  BoardingStatus,
+  JourneyState,
+  RunMode,
+  SimulationClockDto,
+  TrainPhase,
+} from '@pravaha/contracts';
 
-export type { BoardingStatus, JourneyState };
+export type { BoardingStatus, JourneyState, RunMode, SimulationClockDto };
 export type SimPhase = TrainPhase;
 
 export interface OperatorUser {

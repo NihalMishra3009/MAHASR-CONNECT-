@@ -4,6 +4,8 @@ import type {
   JourneyRecoveryOfferDto,
   JourneyShareLinkDto,
   PassengerCheckpoint,
+  RunMode,
+  SimulationClockDto,
   StationNavigationRouteResponse,
   StationNavEdgeDto,
   StationNavNodeDto,
@@ -480,10 +482,24 @@ class MahsrApiClient {
     });
   }
 
-  // Simulator (read-only status for passenger live telemetry)
-  getSimulatorStatus(scheduleId: number) {
+  // Simulator (read-only status for passenger live telemetry & centralized clock)
+  getSimulatorStatus(
+    scheduleId: number,
+    scope?: { trainRunId?: number; runDate?: string; runMode?: RunMode }
+  ) {
+    const qs = new URLSearchParams();
+    if (scope?.trainRunId) qs.set('trainRunId', String(scope.trainRunId));
+    if (scope?.runDate) qs.set('runDate', scope.runDate);
+    if (scope?.runMode) qs.set('runMode', scope.runMode);
+    const queryStr = qs.toString();
     return this.request<{ simulation: SimulationStateSnapshot; recentEvents: unknown[] }>(
-      `/api/simulator/status/${scheduleId}`
+      `/api/simulator/status/${scheduleId}${queryStr ? `?${queryStr}` : ''}`
+    );
+  }
+
+  getSimulationClock(environment: RunMode = 'LIVE') {
+    return this.request<{ clock: SimulationClockDto }>(
+      `/api/simulator/clock?environment=${environment}`
     );
   }
 }

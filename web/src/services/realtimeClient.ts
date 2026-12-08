@@ -56,9 +56,10 @@ class OperationsRealtimeClient {
         this.lastEventSeq = envelope.eventSeq;
       }
       // Duplicate event guard using canonical eventId when present
+      const clkVer = (envelope.payload?.clock as { version?: number } | undefined)?.version;
       const dedupeId =
         envelope.eventId ||
-        `${envelope.eventType}:${envelope.scheduleId ?? ''}:${envelope.timestamp}`;
+        `${envelope.eventType}:${envelope.trainRunId ?? envelope.scheduleId ?? clkVer ?? ''}:${envelope.timestamp}`;
       if (this.recentEventKeys.has(dedupeId)) return;
       this.recentEventKeys.add(dedupeId);
       if (this.recentEventKeys.size > 200) {
@@ -71,6 +72,7 @@ class OperationsRealtimeClient {
   }
 
   disconnect() {
+    this.activeToken = null;
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;

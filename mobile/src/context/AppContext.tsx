@@ -4,6 +4,8 @@ import type {
   JourneyRecoveryOfferDto,
   JourneyShareLinkDto,
   PassengerCheckpoint,
+  RunMode,
+  SimulationClockDto,
 } from '@pravaha/contracts';
 import * as SecureStore from 'expo-secure-store';
 import React, {
@@ -20,6 +22,7 @@ import { FALLBACK_MAHSR_STATIONS } from '../constants/stations';
 import { setI18nLanguage } from '../i18n';
 import { ApiError, apiClient } from '../services/apiClient';
 import { signOutFirebaseSilently } from '../services/firebasePhoneAuth';
+import { reconcileClockSnapshot, reconcileRunSimulation } from '../services/clockSync';
 import { evaluateDataFreshness, OfflineStore } from '../services/offlineStore';
 import { realtimeClient, RealtimeEnvelope } from '../services/realtimeClient';
 import {
@@ -96,6 +99,8 @@ interface AppContextValue {
   justBoardedBookingId: string | null;
   clearJustBoarded: () => void;
   simulationBySchedule: Record<number, SimulationStateSnapshot>;
+  simulationByRun: Record<number, SimulationStateSnapshot>;
+  simulationClock: SimulationClockDto | null;
   notifications: AppNotification[];
   unreadCount: number;
   recentSearches: RecentSearch[];
@@ -140,7 +145,11 @@ interface AppContextValue {
   }) => Promise<void>;
   refreshBookings: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
-  refreshSimulation: (scheduleId: number) => Promise<void>;
+  refreshSimulation: (
+    scheduleId: number,
+    scope?: { trainRunId?: number; runDate?: string; runMode?: RunMode }
+  ) => Promise<void>;
+  refreshClock: () => Promise<void>;
   refreshOrchestration: (bookingId: string) => Promise<JourneyOrchestrationSnapshot | null>;
   updateCheckpoint: (
     bookingId: string,
@@ -181,6 +190,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [simulationBySchedule, setSimulationBySchedule] = useState<
     Record<number, SimulationStateSnapshot>
   >({});
+  const [simulationByRun, setSimulationByRun] = useState<
+    Record<number, SimulationStateSnapshot>
+  >({});
+  const [simulationClock, setSimulationClock] = useState<SimulationClockDto | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [recentSearches, setRecentSearches] = useState<RecentSearch[]>([]);
@@ -203,6 +216,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const activeUserIdRef = useRef<string | null>(null);
   activeUserIdRef.current = user?.id ?? null;
 
+  const tokenRef = useRef<string | null>(null);
+  tokenRef.current = token;
+  const bookingsRef = useRef<BookingDetail[]>([]);
+  bookingsRef.current = bookings;
+  const selectedBookingIdRef = useRef<string | null>(null);
+  selectedBookingIdRef.current = selectedBookingId;
+  const orchestrationRef = useRef<Record<string, JourneyOrchestrationSnapshot>>({});
+  orchestrationRef.current = orchestrationByBooking;
+  const recoveryRef = useRef<Record<string, JourneyRecoveryOfferDto[]>>({});
+  recoveryRef.current = recoveryByBooking;
+  const simulationClockRef = useRef<SimulationClockDto | null>(null);
+  simulationClockRef.current = simulationClock;
+  const unreadCountRef = useRef(0);
+  unreadCountRef.current = unreadCount;
+
+  const resolvePinnedRunId = useCallback((scheduleId: number): number | undefined => {
+    const selectedId = selectedBookingIdRef.current;
+    if (selectedId) {
+      const selected = bookingsRef.current.find(
+        (b) => b.id === selectedId && b.scheduleId === scheduleId && b.trainRunId
+      );
+      if (selected?.trainRunId != null) {
+        const parsed = Number(selected.trainRunId);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+    }
+    const active = bookingsRef.current.find(
+      (b) =>
+        b.scheduleId === scheduleId &&
+        b.journeyState !== 'CANCELLED' &&
+        b.journeyState !== 'COMPLETED' &&
+        b.trainRunId
+    );
+    if (active?.trainRunId != null) {
+      const parsed = Number(active.trainRunId);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    const anyMatch = bookingsRef.current.find((b) => b.scheduleId === scheduleId && b.trainRunId);
+    if (anyMatch?.trainRunId != null) {
+      const parsed = Number(anyMatch.trainRunId);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return undefined;
+  }, []);
+
   const hydrateOfflineSnapshot = useCallback(async (uid: string) => {
     const [cachedBookings, cachedNotifs, cachedSims, cachedOrch, cachedRec, syncMeta, queue] =
       await Promise.all([
@@ -220,7 +278,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setNotifications(cachedNotifs.notifications);
       setUnreadCount(cachedNotifs.unreadCount);
     }
-    if (Object.keys(cachedSims).length > 0) setSimulationBySchedule(cachedSims);
+    if (Object.keys(cachedSims).length > 0) {
+      if (__DEV__) {
+        console.log(
+          `[MobileDiag:Offline] hydrated cachedSims=${Object.entries(cachedSims)
+            .map(([k, v]) => `${k}:run=${v.trainRunId}:km=${v.currentKm}:spd=${v.speedMultiplier}:upd=${v.updatedAt}`)
+            .join(',')}`
+        );
+      }
+      setSimulationBySchedule(cachedSims);
+      const cachedByRun: Record<number, SimulationStateSnapshot> = {};
+      for (const s of Object.values(cachedSims)) {
+        const rid = s.trainRunId != null ? Number(s.trainRunId) : NaN;
+        if (Number.isFinite(rid) && rid > 0) {
+          cachedByRun[rid] = reconcileRunSimulation(cachedByRun[rid], s, rid) ?? s;
+        }
+      }
+      if (Object.keys(cachedByRun).length > 0) {
+        setSimulationByRun(cachedByRun);
+      }
+    }
     if (Object.keys(cachedOrch).length > 0) setOrchestrationByBooking(cachedOrch);
     if (Object.keys(cachedRec).length > 0) setRecoveryByBooking(cachedRec);
     if (syncMeta.lastSyncedAt) setLastSyncedAt(syncMeta.lastSyncedAt);
@@ -260,15 +337,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hasHydratedBookingsRef.current = true;
 
       setBookings(res.bookings);
-      const sims: Record<number, SimulationStateSnapshot> = {};
-      for (const b of res.bookings) {
-        if (b.simulation) {
-          sims[b.scheduleId] = b.simulation;
-        }
-        realtimeClient.subscribeSchedule(b.scheduleId);
+      bookingsRef.current = res.bookings;
+      if (__DEV__) {
+        console.log(
+          `[MobileDiag:Bookings] count=${res.bookings.length} top=${res.bookings
+            .slice(0, 3)
+            .map(
+              (b) =>
+                `${b.bookingRef}(st=${b.journeyState},sched=${b.scheduleId},run=${JSON.stringify(b.trainRunId)}/${typeof b.trainRunId},date=${b.travelDate},simKm=${b.simulation?.currentKm},simSpd=${b.simulation?.speedMultiplier})`
+            )
+            .join(';')}`
+        );
       }
+      const sims: Record<number, SimulationStateSnapshot> = {};
+      const runSims: Record<number, SimulationStateSnapshot> = {};
+      const preferredRunBySchedule = new Map<number, number>();
+      for (const b of res.bookings) {
+        realtimeClient.subscribeSchedule(b.scheduleId);
+        if (b.trainRunId != null) {
+          const rid = Number(b.trainRunId);
+          if (Number.isFinite(rid) && rid > 0) {
+            realtimeClient.subscribeRun(rid);
+          }
+        }
+        if (b.simulation) {
+          const simRid =
+            b.simulation.trainRunId != null
+              ? Number(b.simulation.trainRunId)
+              : b.trainRunId != null
+              ? Number(b.trainRunId)
+              : NaN;
+          if (Number.isFinite(simRid) && simRid > 0) {
+            const normalizedSim = { ...b.simulation, trainRunId: simRid };
+            runSims[simRid] =
+              reconcileRunSimulation(runSims[simRid], normalizedSim, simRid) ?? normalizedSim;
+          }
+        }
+      }
+      for (const b of res.bookings) {
+        if (!b.simulation) continue;
+        const sid = b.scheduleId;
+        if (!preferredRunBySchedule.has(sid)) {
+          const pinned = resolvePinnedRunId(sid);
+          if (pinned) preferredRunBySchedule.set(sid, pinned);
+        }
+        const pinnedId = preferredRunBySchedule.get(sid);
+        const simRid =
+          b.simulation.trainRunId != null
+            ? Number(b.simulation.trainRunId)
+            : b.trainRunId != null
+            ? Number(b.trainRunId)
+            : undefined;
+        if (!pinnedId || simRid === pinnedId) {
+          sims[sid] = b.simulation;
+        }
+      }
+      setSimulationByRun((prev) => {
+        if (Object.keys(runSims).length === 0) return prev;
+        const merged = { ...prev };
+        for (const [ridStr, incomingSim] of Object.entries(runSims)) {
+          const rid = Number(ridStr);
+          const reconciled = reconcileRunSimulation(merged[rid], incomingSim, rid);
+          if (reconciled) merged[rid] = reconciled;
+        }
+        return merged;
+      });
       setSimulationBySchedule((prev) => {
-        const merged = { ...prev, ...sims };
+        const merged = { ...prev };
+        for (const [sidStr, incomingSim] of Object.entries(sims)) {
+          const sid = Number(sidStr);
+          const pinnedId = preferredRunBySchedule.get(sid);
+          const reconciled = reconcileRunSimulation(merged[sid], incomingSim, pinnedId);
+          if (reconciled) merged[sid] = reconciled;
+        }
         if (activeUserIdRef.current) {
           void offlineStore.saveSimulations(activeUserIdRef.current, merged);
         }
@@ -305,21 +446,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const refreshSimulation = useCallback(async (scheduleId: number) => {
+  const refreshClock = useCallback(async () => {
     try {
-      const res = await apiClient.getSimulatorStatus(scheduleId);
+      const res = await apiClient.getSimulationClock('LIVE');
       setIsOnline(true);
-      setSimulationBySchedule((prev) => {
-        const next = { ...prev, [scheduleId]: res.simulation };
-        if (activeUserIdRef.current) {
-          void offlineStore.saveSimulations(activeUserIdRef.current, next);
-        }
-        return next;
-      });
+      setSimulationClock((prev) => reconcileClockSnapshot(prev, res.clock));
     } catch {
-      setIsOnline(false);
+      // keep last known authoritative clock
     }
   }, []);
+
+  const refreshSimulation = useCallback(
+    async (
+      scheduleId: number,
+      scope?: { trainRunId?: number; runDate?: string; runMode?: RunMode }
+    ) => {
+      try {
+        const pinnedId = scope?.trainRunId ?? resolvePinnedRunId(scheduleId);
+        if (__DEV__) {
+          console.log(
+            `[MobileDiag:RestSim] fetching schedule=${scheduleId} scopeRun=${JSON.stringify(scope?.trainRunId)} pinned=${JSON.stringify(pinnedId)}(${typeof pinnedId})`
+          );
+        }
+        const res = await apiClient.getSimulatorStatus(scheduleId, {
+          ...scope,
+          ...(pinnedId && !scope?.trainRunId ? { trainRunId: pinnedId } : {}),
+        });
+        setIsOnline(true);
+        const incomingRunId =
+          res.simulation?.trainRunId != null ? Number(res.simulation.trainRunId) : pinnedId;
+        if (incomingRunId && Number.isFinite(incomingRunId)) {
+          setSimulationByRun((prev) => {
+            const nextRunSim = reconcileRunSimulation(prev[incomingRunId], res.simulation, incomingRunId);
+            if (!nextRunSim || nextRunSim === prev[incomingRunId]) return prev;
+            return { ...prev, [incomingRunId]: nextRunSim };
+          });
+        }
+        setSimulationBySchedule((prev) => {
+          const nextSim = reconcileRunSimulation(prev[scheduleId], res.simulation, pinnedId);
+          if (!nextSim || nextSim === prev[scheduleId]) return prev;
+          const next = { ...prev, [scheduleId]: nextSim };
+          if (activeUserIdRef.current) {
+            void offlineStore.saveSimulations(activeUserIdRef.current, next);
+          }
+          return next;
+        });
+      } catch {
+        setIsOnline(false);
+      }
+    },
+    [resolvePinnedRunId]
+  );
 
   const refreshOrchestration = useCallback(
     async (bookingId: string): Promise<JourneyOrchestrationSnapshot | null> => {
@@ -337,10 +514,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return res.orchestration;
       } catch {
         setIsOnline(false);
-        return orchestrationByBooking[bookingId] ?? null;
+        return orchestrationRef.current[bookingId] ?? null;
       }
     },
-    [orchestrationByBooking]
+    []
   );
 
   const refreshRecovery = useCallback(
@@ -355,10 +532,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return res.offers;
       } catch {
         setIsOnline(false);
-        return recoveryByBooking[bookingId] ?? [];
+        return recoveryRef.current[bookingId] ?? [];
       }
     },
-    [recoveryByBooking]
+    []
   );
 
   const flushPendingOfflineActions = useCallback(async () => {
@@ -462,7 +639,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setI18nLanguage(resolvedLang);
               await AsyncStorage.setItem(STORAGE_USER_KEY, JSON.stringify(meRes.user));
               await flushPendingOfflineActions();
-              await Promise.all([refreshBookings(), refreshNotifications()]);
+              await Promise.all([refreshBookings(), refreshNotifications(), refreshClock()]);
             }
           } catch (err) {
             if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
@@ -487,13 +664,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       mounted = false;
     };
-  }, [flushPendingOfflineActions, hydrateOfflineSnapshot, refreshBookings, refreshNotifications]);
+  }, [flushPendingOfflineActions, hydrateOfflineSnapshot, refreshBookings, refreshClock, refreshNotifications]);
 
-  // Realtime WebSocket connection + reconnection + missed-event replay + offline queue flush
+  // Register singleton realtime listeners ONCE cleanly (prevents listener duplication & state feedback loops)
   useEffect(() => {
+    let wasConnected = false;
+
     const unsubConn = realtimeClient.addConnectionListener((connected) => {
       setIsRealtimeConnected(connected);
-      if (connected && token && activeUserIdRef.current) {
+      if (connected && !wasConnected && tokenRef.current && activeUserIdRef.current) {
         setIsOnline(true);
         const uid = activeUserIdRef.current;
         void (async () => {
@@ -510,9 +689,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               // ignore replay fallback race; full refresh runs immediately below
             }
           }
-          await Promise.all([refreshBookings(), refreshNotifications()]);
+          await Promise.all([refreshBookings(), refreshNotifications(), refreshClock()]);
         })();
       }
+      wasConnected = connected;
     });
 
     const unsubEvents = realtimeClient.addEventListener((env: RealtimeEnvelope) => {
@@ -522,10 +702,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
 
+      if (env.eventType === 'SIMULATION_CLOCK_UPDATED' && env.payload?.clock) {
+        const incomingClock = env.payload.clock as SimulationClockDto;
+        if (incomingClock.environment === 'LIVE') {
+          setSimulationClock((prev) => reconcileClockSnapshot(prev, incomingClock));
+        }
+      }
+
       if (env.payload?.simulation) {
         const sim = env.payload.simulation as SimulationStateSnapshot;
+        const simRunId = sim.trainRunId != null ? Number(sim.trainRunId) : undefined;
+        if (simRunId && Number.isFinite(simRunId)) {
+          setSimulationByRun((prev) => {
+            const reconciled = reconcileRunSimulation(prev[simRunId], sim, simRunId);
+            if (!reconciled || reconciled === prev[simRunId]) return prev;
+            return { ...prev, [simRunId]: reconciled };
+          });
+        }
+        const pinnedRunId = resolvePinnedRunId(sim.scheduleId);
         setSimulationBySchedule((prev) => {
-          const next = { ...prev, [sim.scheduleId]: sim };
+          const reconciled = reconcileRunSimulation(prev[sim.scheduleId], sim, pinnedRunId);
+          if (!reconciled || reconciled === prev[sim.scheduleId]) return prev;
+          const next = { ...prev, [sim.scheduleId]: reconciled };
           if (activeUserIdRef.current) {
             void offlineStore.saveSimulations(activeUserIdRef.current, next);
           }
@@ -539,7 +737,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (prev.some((n) => n.id === notif.id)) return prev;
           const nextList = [notif, ...prev];
           if (activeUserIdRef.current) {
-            void offlineStore.saveNotifications(activeUserIdRef.current, nextList, unreadCount + 1);
+            void offlineStore.saveNotifications(
+              activeUserIdRef.current,
+              nextList,
+              unreadCountRef.current + 1
+            );
           }
           return nextList;
         });
@@ -567,45 +769,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         env.eventType === 'BOOKING_UPDATED' ||
         env.eventType === 'PASSENGER_BOARDED' ||
         env.eventType === 'PLATFORM_CHANGED' ||
+        env.eventType === 'TRAIN_DELAYED' ||
         env.eventType === 'BOARDING_STARTED' ||
         env.eventType === 'DESTINATION_APPROACHING' ||
         env.eventType === 'JOURNEY_COMPLETED'
       ) {
         void refreshBookings();
         void refreshNotifications();
+        const targetId =
+          selectedBookingIdRef.current ??
+          bookingsRef.current.find(
+            (b) => b.journeyState !== 'CANCELLED' && b.journeyState !== 'COMPLETED'
+          )?.id;
+        if (targetId) {
+          void refreshOrchestration(targetId);
+          void refreshRecovery(targetId);
+        }
       }
     });
-
-    if (token && user?.id) {
-      realtimeClient.connect(token);
-    } else {
-      realtimeClient.disconnect();
-    }
-
-    // Fallback polling & queue retry when WebSocket is unavailable or reconnecting
-    const pollInterval = setInterval(() => {
-      if (token && !realtimeClient.getConnected()) {
-        void flushPendingOfflineActions();
-        void refreshBookings();
-        void refreshNotifications();
-      }
-    }, 6000);
 
     return () => {
       unsubConn();
       unsubEvents();
-      clearInterval(pollInterval);
     };
   }, [
-    user?.id,
-    token,
     flushPendingOfflineActions,
     refreshBookings,
+    refreshClock,
     refreshNotifications,
     refreshOrchestration,
     refreshRecovery,
-    unreadCount,
+    resolvePinnedRunId,
   ]);
+
+  // Manage authenticated socket connection lifecycle & fallback polling strictly on [user?.id, token]
+  useEffect(() => {
+    if (token && user?.id) {
+      realtimeClient.connect(token);
+      void refreshClock();
+    } else {
+      realtimeClient.disconnect();
+    }
+
+    const pollInterval = setInterval(() => {
+      if (tokenRef.current && !realtimeClient.getConnected()) {
+        void flushPendingOfflineActions();
+        void refreshBookings();
+        void refreshNotifications();
+        void refreshClock();
+      }
+    }, 6000);
+
+    return () => {
+      clearInterval(pollInterval);
+    };
+  }, [user?.id, token, flushPendingOfflineActions, refreshBookings, refreshClock, refreshNotifications]);
 
   const applyAuthSession = useCallback(
     async (newToken: string, newUser: UserProfile) => {
@@ -623,9 +841,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLanguageState(newUser.preferredLanguage);
       setI18nLanguage(newUser.preferredLanguage);
       await hydrateOfflineSnapshot(newUser.id);
-      await Promise.all([refreshBookings(), refreshNotifications()]);
+      await Promise.all([refreshBookings(), refreshNotifications(), refreshClock()]);
     },
-    [hydrateOfflineSnapshot, refreshBookings, refreshNotifications]
+    [hydrateOfflineSnapshot, refreshBookings, refreshClock, refreshNotifications]
   );
 
   const signIn = useCallback(
@@ -700,6 +918,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBookings([]);
     setNotifications([]);
     setSimulationBySchedule({});
+    setSimulationByRun({});
+    setSimulationClock(null);
     setOrchestrationByBooking({});
     setRecoveryByBooking({});
     setLastSyncedAt(null);
@@ -805,17 +1025,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           setPendingOfflineActionsCount(q.length);
           setIsOnline(false);
-          const existing = orchestrationByBooking[bookingId];
+          const existing = orchestrationRef.current[bookingId];
           if (existing) {
             const optimistic = { ...existing, currentCheckpoint: checkpoint };
             setOrchestrationByBooking((prev) => ({ ...prev, [bookingId]: optimistic }));
             return optimistic;
           }
         }
-        return orchestrationByBooking[bookingId] ?? null;
+        return orchestrationRef.current[bookingId] ?? null;
       }
     },
-    [orchestrationByBooking, refreshBookings]
+    [refreshBookings]
   );
 
   const acknowledgeRecommendation = useCallback(
@@ -943,57 +1163,118 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [lastSyncedAt, isOnline]
   );
 
-  const value: AppContextValue = {
-    isHydrating,
-    token,
-    user,
-    language,
-    stations,
-    bookings,
-    activeBooking,
-    selectedBookingId,
-    setSelectedBookingId,
-    justBoardedBookingId,
-    clearJustBoarded: () => setJustBoardedBookingId(null),
-    simulationBySchedule,
-    notifications,
-    unreadCount,
-    recentSearches,
-    isRealtimeConnected,
-    isOnline,
-    isStaleData: freshness.isStale,
-    lastSyncedAt,
-    dataFreshnessLabel: freshness.statusLabel,
-    pendingOfflineActionsCount,
-    orchestrationByBooking,
-    recoveryByBooking,
-    bannerNotification,
-    dismissBanner: () => setBannerNotification(null),
-    signIn,
-    register,
-    requestPhoneOtp,
-    verifyPhoneOtp,
-    authenticateWithFirebasePhoneToken,
-    continueAsGuest,
-    signOut,
-    setLanguage,
-    updatePreferences,
-    refreshBookings,
-    refreshNotifications,
-    refreshSimulation,
-    refreshOrchestration,
-    updateCheckpoint,
-    acknowledgeRecommendation,
-    refreshRecovery,
-    acceptRecoveryOffer,
-    requestRecoveryAssistance,
-    createShareLink,
-    listShareLinks,
-    revokeShareLink,
-    markNotificationRead,
-    markAllNotificationsRead,
-    addRecentSearch,
-  };
+  const clearJustBoarded = useCallback(() => setJustBoardedBookingId(null), []);
+  const dismissBanner = useCallback(() => setBannerNotification(null), []);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      isHydrating,
+      token,
+      user,
+      language,
+      stations,
+      bookings,
+      activeBooking,
+      selectedBookingId,
+      setSelectedBookingId,
+      justBoardedBookingId,
+      clearJustBoarded,
+      simulationBySchedule,
+      simulationByRun,
+      simulationClock,
+      notifications,
+      unreadCount,
+      recentSearches,
+      isRealtimeConnected,
+      isOnline,
+      isStaleData: freshness.isStale,
+      lastSyncedAt,
+      dataFreshnessLabel: freshness.statusLabel,
+      pendingOfflineActionsCount,
+      orchestrationByBooking,
+      recoveryByBooking,
+      bannerNotification,
+      dismissBanner,
+      signIn,
+      register,
+      requestPhoneOtp,
+      verifyPhoneOtp,
+      authenticateWithFirebasePhoneToken,
+      continueAsGuest,
+      signOut,
+      setLanguage,
+      updatePreferences,
+      refreshBookings,
+      refreshNotifications,
+      refreshSimulation,
+      refreshClock,
+      refreshOrchestration,
+      updateCheckpoint,
+      acknowledgeRecommendation,
+      refreshRecovery,
+      acceptRecoveryOffer,
+      requestRecoveryAssistance,
+      createShareLink,
+      listShareLinks,
+      revokeShareLink,
+      markNotificationRead,
+      markAllNotificationsRead,
+      addRecentSearch,
+    }),
+    [
+      isHydrating,
+      token,
+      user,
+      language,
+      stations,
+      bookings,
+      activeBooking,
+      selectedBookingId,
+      justBoardedBookingId,
+      clearJustBoarded,
+      simulationBySchedule,
+      simulationByRun,
+      simulationClock,
+      notifications,
+      unreadCount,
+      recentSearches,
+      isRealtimeConnected,
+      isOnline,
+      freshness.isStale,
+      lastSyncedAt,
+      freshness.statusLabel,
+      pendingOfflineActionsCount,
+      orchestrationByBooking,
+      recoveryByBooking,
+      bannerNotification,
+      dismissBanner,
+      signIn,
+      register,
+      requestPhoneOtp,
+      verifyPhoneOtp,
+      authenticateWithFirebasePhoneToken,
+      continueAsGuest,
+      signOut,
+      setLanguage,
+      updatePreferences,
+      refreshBookings,
+      refreshNotifications,
+      refreshSimulation,
+      refreshClock,
+      refreshOrchestration,
+      updateCheckpoint,
+      acknowledgeRecommendation,
+      refreshRecovery,
+      acceptRecoveryOffer,
+      requestRecoveryAssistance,
+      createShareLink,
+      listShareLinks,
+      revokeShareLink,
+      markNotificationRead,
+      markAllNotificationsRead,
+      addRecentSearch,
+    ]
+  );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };

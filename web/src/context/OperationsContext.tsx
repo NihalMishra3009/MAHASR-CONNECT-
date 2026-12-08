@@ -1,3 +1,4 @@
+import type { SimulationClockDto } from '@pravaha/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import React, {
   createContext,
@@ -177,10 +178,26 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setIsStale(false);
       setRecentLiveEvents((prev) => [env, ...prev].slice(0, 30));
 
+      // Reconcile centralized clock updates monotonically by version (reject stale events)
+      const incomingClock = env.payload?.clock as SimulationClockDto | undefined;
+      if (env.eventType === 'SIMULATION_CLOCK_UPDATED' && incomingClock) {
+        queryClient.setQueryData<{ clock: SimulationClockDto } | undefined>(
+          ['ops', 'clock', incomingClock.environment],
+          (prev) => {
+            if (prev?.clock && incomingClock.version < prev.clock.version) {
+              return prev;
+            }
+            return { clock: incomingClock };
+          }
+        );
+      }
+
       // Invalidate relevant authoritative queries so UI stays synced without inventing local state
       void queryClient.invalidateQueries({ queryKey: ['ops', 'overview'] });
       void queryClient.invalidateQueries({ queryKey: ['ops', 'trains'] });
-      void queryClient.invalidateQueries({ queryKey: ['ops', 'events'] });
+      if (env.eventType !== 'SIMULATION_CLOCK_UPDATED' && env.eventType !== 'TRAIN_POSITION_UPDATED') {
+        void queryClient.invalidateQueries({ queryKey: ['ops', 'events'] });
+      }
 
       if (env.scheduleId) {
         void queryClient.invalidateQueries({ queryKey: ['ops', 'train', env.scheduleId] });

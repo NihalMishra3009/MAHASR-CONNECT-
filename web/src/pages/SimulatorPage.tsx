@@ -17,7 +17,7 @@ import {
   TrainFront,
   Zap,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { StatusPill, toneFromSim } from '../components/StatusPill';
@@ -36,6 +36,22 @@ const SIM_TABS: Array<{ id: SimTab; label: string; icon: React.ComponentType<{ s
 ];
 
 const SPEED_PRESETS = SIMULATOR_SPEED_PRESETS;
+
+function formatClockMinToIst(totalMin: number): string {
+  const clamped = Math.max(0, Math.min(1439, Math.floor(totalMin)));
+  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}:${mm} IST`;
+}
+
+function runScope(train: OpsTrainSummary | null | undefined) {
+  if (!train) return undefined;
+  return {
+    ...(train.trainRunId ? { trainRunId: train.trainRunId } : {}),
+    ...(train.runDate ? { runDate: train.runDate } : {}),
+    ...(train.runMode ? { runMode: train.runMode } : {}),
+  };
+}
 
 export const SimulatorPage: React.FC = () => {
   const { user, isWsConnected, recentLiveEvents, pushToast } = useOperations();
@@ -68,6 +84,13 @@ export const SimulatorPage: React.FC = () => {
     refetchInterval: 3000,
   });
 
+  const clockQuery = useQuery({
+    queryKey: ['ops', 'clock', 'LIVE'],
+    queryFn: () => opsApi.getSimulatorClock('LIVE'),
+    enabled: isAdmin,
+    refetchInterval: 3000,
+  });
+
   const eventsQuery = useQuery({
     queryKey: [
       'ops',
@@ -87,8 +110,16 @@ export const SimulatorPage: React.FC = () => {
   });
 
   const trains = trainsQuery.data?.trains ?? [];
+  const activeClock = clockQuery.data?.clock ?? trainsQuery.data?.clock ?? null;
   const selectedTrain: OpsTrainSummary | null =
     trains.find((t) => t.scheduleId === selectedScheduleId) ?? trains[0] ?? null;
+
+  useEffect(() => {
+    const sp = selectedTrain?.simulation.speedMultiplier ?? activeClock?.speedMultiplier;
+    if (sp !== undefined) {
+      setCustomSpeed(String(sp));
+    }
+  }, [selectedTrain?.scheduleId, selectedTrain?.simulation.speedMultiplier, activeClock?.speedMultiplier]);
 
   const fleetStats = useMemo(() => {
     const running = trains.filter((t) => t.simulation.isRunning).length;
@@ -207,15 +238,16 @@ export const SimulatorPage: React.FC = () => {
 
   const handlePauseAll = () => {
     const runningTrains = trains.filter((t) => t.simulation.isRunning);
-    if (runningTrains.length === 0) {
+    if (runningTrains.length === 0 && !activeClock?.isRunning) {
       pushToast({ title: 'No Running Clocks', description: 'All train simulation clocks are already paused.', variant: 'info' });
       return;
     }
     simMut.mutate(async () => {
-      await Promise.all(runningTrains.map((t) => opsApi.pauseSimulator(t.scheduleId)));
+      await opsApi.pauseSimulatorClock('LIVE');
+      await Promise.all(runningTrains.map((t) => opsApi.pauseSimulator(t.scheduleId, runScope(t))));
       pushToast({
-        title: `Paused ${runningTrains.length} Train Clock(s)`,
-        description: 'Sent pause commands to the centralized backend simulator.',
+        title: `Paused Simulation Clock`,
+        description: 'Paused centralized clock and active corridor runs on backend.',
         variant: 'success',
       });
     });
@@ -223,10 +255,15 @@ export const SimulatorPage: React.FC = () => {
 
   const handleResetAll = () => {
     simMut.mutate(async () => {
-      await Promise.all(trains.map((t) => opsApi.resetSimulator(t.scheduleId)));
+      await opsApi.resetSimulatorClock({
+        environment: 'LIVE',
+        activeRunDate: activeClock?.activeRunDate,
+        simMinutesSinceMidnight: 360,
+      });
+      await Promise.all(trains.map((t) => opsApi.resetSimulator(t.scheduleId, runScope(t))));
       pushToast({
         title: `Reset ${trains.length} Corridor Schedules`,
-        description: 'All trains returned to 0% scheduled origin state on backend.',
+        description: 'Clock reset to 06:00 IST and all trains returned to 0% scheduled origin state.',
         variant: 'success',
       });
     });
@@ -249,10 +286,11 @@ export const SimulatorPage: React.FC = () => {
       return;
     }
     simMut.mutate(async () => {
-      await opsApi.setSimulatorSpeed(selectedTrain.scheduleId, sp);
+      await opsApi.setSimulatorClockSpeed('LIVE', sp);
+      await opsApi.setSimulatorSpeed(selectedTrain.scheduleId, sp, runScope(selectedTrain));
       pushToast({
         title: `Clock Speed Set to ${sp}×`,
-        description: `Updated Train #${selectedTrain.trainNumber} speed on backend.`,
+        description: `Updated centralized LIVE clock and Train #${selectedTrain.trainNumber} speed on backend.`,
         variant: 'success',
       });
     });
@@ -271,7 +309,7 @@ export const SimulatorPage: React.FC = () => {
       return;
     }
     simMut.mutate(async () => {
-      await opsApi.advanceSimulator(selectedTrain.scheduleId, mins);
+      await opsApi.advanceSimulator(selectedTrain.scheduleId, mins, runScope(selectedTrain));
       pushToast({
         title: `Clock Advanced +${mins}m`,
         description: `Train #${selectedTrain.trainNumber} position recomputed by backend.`,
@@ -335,11 +373,14 @@ export const SimulatorPage: React.FC = () => {
         <>
           <div className="kpi-grid">
             <div className="kpi-card">
-              <span className="kpi-label">Active Sim Clocks</span>
+              <span className="kpi-label">Centralized Corridor Clock</span>
               <span className="kpi-value mono" style={{ color: 'var(--accent)' }}>
-                {fleetStats.running} / {trains.length}
+                {activeClock ? formatClockMinToIst(activeClock.simMinutesSinceMidnight) : '06:00 IST'}
               </span>
-              <span className="kpi-meta">Per-schedule clocks running on backend</span>
+              <span className="kpi-meta">
+                {activeClock?.activeRunDate ?? 'LIVE'} • {activeClock?.isRunning ? 'RUNNING' : 'PAUSED'} •{' '}
+                {fleetStats.running}/{trains.length} trains active
+              </span>
             </div>
             <div className="kpi-card">
               <span className="kpi-label">Corridor Phases</span>
@@ -380,10 +421,36 @@ export const SimulatorPage: React.FC = () => {
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {activeClock?.isRunning ? (
+                  <button
+                    type="button"
+                    className="btn btn-warning btn-sm"
+                    disabled={simMut.isPending}
+                    onClick={() => simMut.mutate(() => opsApi.pauseSimulatorClock('LIVE'))}
+                  >
+                    <Pause size={14} /> Pause Clock
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={simMut.isPending}
+                    onClick={() =>
+                      simMut.mutate(() =>
+                        opsApi.startSimulatorClock({
+                          environment: 'LIVE',
+                          speedMultiplier: activeClock?.speedMultiplier,
+                        })
+                      )
+                    }
+                  >
+                    <Play size={14} /> Start Clock
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-warning btn-sm"
-                  disabled={simMut.isPending || fleetStats.running === 0}
+                  disabled={simMut.isPending || (fleetStats.running === 0 && !activeClock?.isRunning)}
                   onClick={handlePauseAll}
                 >
                   <Pause size={14} /> Pause Running ({fleetStats.running})
@@ -466,7 +533,7 @@ export const SimulatorPage: React.FC = () => {
                                 className="btn btn-warning btn-sm"
                                 disabled={simMut.isPending}
                                 onClick={() =>
-                                  simMut.mutate(() => opsApi.pauseSimulator(t.scheduleId))
+                                  simMut.mutate(() => opsApi.pauseSimulator(t.scheduleId, runScope(t)))
                                 }
                               >
                                 <Pause size={13} /> Pause
@@ -478,7 +545,11 @@ export const SimulatorPage: React.FC = () => {
                                 disabled={simMut.isPending || t.simulation.phase === 'ARRIVED'}
                                 onClick={() =>
                                   simMut.mutate(() =>
-                                    opsApi.startSimulator(t.scheduleId, t.simulation.speedMultiplier)
+                                    opsApi.startSimulator(
+                                      t.scheduleId,
+                                      t.simulation.speedMultiplier,
+                                      runScope(t)
+                                    )
                                   )
                                 }
                               >
@@ -589,7 +660,11 @@ export const SimulatorPage: React.FC = () => {
                       type="button"
                       className="btn btn-warning"
                       disabled={simMut.isPending}
-                      onClick={() => simMut.mutate(() => opsApi.pauseSimulator(selectedTrain.scheduleId))}
+                      onClick={() =>
+                        simMut.mutate(() =>
+                          opsApi.pauseSimulator(selectedTrain.scheduleId, runScope(selectedTrain))
+                        )
+                      }
                     >
                       <Pause size={15} /> Pause Run
                     </button>
@@ -602,7 +677,8 @@ export const SimulatorPage: React.FC = () => {
                         simMut.mutate(() =>
                           opsApi.startSimulator(
                             selectedTrain.scheduleId,
-                            selectedTrain.simulation.speedMultiplier
+                            selectedTrain.simulation.speedMultiplier,
+                            runScope(selectedTrain)
                           )
                         )
                       }
@@ -616,7 +692,9 @@ export const SimulatorPage: React.FC = () => {
                     className="btn btn-secondary"
                     disabled={simMut.isPending || selectedTrain.simulation.phase === 'ARRIVED'}
                     onClick={() =>
-                      simMut.mutate(() => opsApi.advanceSimulator(selectedTrain.scheduleId, 10))
+                      simMut.mutate(() =>
+                        opsApi.advanceSimulator(selectedTrain.scheduleId, 10, runScope(selectedTrain))
+                      )
                     }
                   >
                     <FastForward size={15} /> Step +10m
@@ -641,7 +719,8 @@ export const SimulatorPage: React.FC = () => {
                       simMut.mutate(async () => {
                         await opsApi.cancelSimulatorRun(
                           selectedTrain.scheduleId,
-                          'Operations cancelled run for disruption recovery'
+                          'Operations cancelled run for disruption recovery',
+                          runScope(selectedTrain)
                         );
                         pushToast({
                           title: `Cancelled #${selectedTrain.trainNumber} Run`,
@@ -732,7 +811,12 @@ export const SimulatorPage: React.FC = () => {
                   }
                   onClick={() =>
                     simMut.mutate(async () => {
-                      await opsApi.triggerDelay(selectedTrain.scheduleId, delayMinutes, delayReason);
+                      await opsApi.triggerDelay(
+                        selectedTrain.scheduleId,
+                        delayMinutes,
+                        delayReason,
+                        runScope(selectedTrain)
+                      );
                       pushToast({
                         title: `Delay +${delayMinutes}m Injected`,
                         description: `Train #${selectedTrain.trainNumber} updated and passengers notified.`,
@@ -763,7 +847,10 @@ export const SimulatorPage: React.FC = () => {
                       disabled={simMut.isPending || selectedTrain.simulation.phase === 'ARRIVED'}
                       onClick={() =>
                         simMut.mutate(async () => {
-                          await opsApi.triggerApproach(selectedTrain.scheduleId);
+                          await opsApi.triggerApproach(
+                            selectedTrain.scheduleId,
+                            runScope(selectedTrain)
+                          );
                           pushToast({
                             title: 'Approach Triggered (88%)',
                             description: `Train #${selectedTrain.trainNumber} moved to APPROACHING phase.`,
@@ -781,7 +868,10 @@ export const SimulatorPage: React.FC = () => {
                       disabled={simMut.isPending}
                       onClick={() =>
                         simMut.mutate(async () => {
-                          await opsApi.openBoarding(selectedTrain.scheduleId);
+                          await opsApi.openBoarding(
+                            selectedTrain.scheduleId,
+                            runScope(selectedTrain)
+                          );
                           pushToast({
                             title: 'Simulated Boarding Opened',
                             description: `BOARDING_STARTED emitted for Train #${selectedTrain.trainNumber}.`,
@@ -819,7 +909,8 @@ export const SimulatorPage: React.FC = () => {
                           opsApi.triggerDelay(
                             selectedTrain.scheduleId,
                             15,
-                            'Signal clearance speed restriction (Simulation Drill)'
+                            'Signal clearance speed restriction (Simulation Drill)',
+                            runScope(selectedTrain)
                           )
                         )
                       }
@@ -836,7 +927,8 @@ export const SimulatorPage: React.FC = () => {
                           opsApi.triggerDelay(
                             selectedTrain.scheduleId,
                             25,
-                            'Coastal monsoon corridor speed advisory (Simulation Drill)'
+                            'Coastal monsoon corridor speed advisory (Simulation Drill)',
+                            runScope(selectedTrain)
                           )
                         )
                       }
@@ -887,7 +979,14 @@ export const SimulatorPage: React.FC = () => {
                         disabled={simMut.isPending}
                         onClick={() => {
                           setCustomSpeed(String(sp));
-                          simMut.mutate(() => opsApi.setSimulatorSpeed(selectedTrain.scheduleId, sp));
+                          simMut.mutate(async () => {
+                            await opsApi.setSimulatorClockSpeed('LIVE', sp);
+                            await opsApi.setSimulatorSpeed(
+                              selectedTrain.scheduleId,
+                              sp,
+                              runScope(selectedTrain)
+                            );
+                          });
                         }}
                       >
                         {sp}×
@@ -925,6 +1024,56 @@ export const SimulatorPage: React.FC = () => {
                     <FastForward size={17} color="var(--accent)" />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 10, background: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)', fontSize: 13 }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>
+                      Centralized LIVE Clock ({activeClock?.activeRunDate ?? 'LIVE'})
+                    </span>
+                    <span className="mono" style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                      {activeClock ? formatClockMinToIst(activeClock.simMinutesSinceMidnight) : '06:00 IST'} •{' '}
+                      {activeClock?.isRunning ? 'RUNNING' : 'PAUSED'} • {activeClock?.speedMultiplier ?? 120}×
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {activeClock?.isRunning ? (
+                      <button
+                        type="button"
+                        className="btn btn-warning btn-sm"
+                        disabled={simMut.isPending}
+                        onClick={() => simMut.mutate(() => opsApi.pauseSimulatorClock('LIVE'))}
+                      >
+                        <Pause size={13} /> Pause Clock
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={simMut.isPending}
+                        onClick={() =>
+                          simMut.mutate(() =>
+                            opsApi.startSimulatorClock({
+                              environment: 'LIVE',
+                              speedMultiplier: activeClock?.speedMultiplier,
+                            })
+                          )
+                        }
+                      >
+                        <Play size={13} /> Start / Resume Clock
+                      </button>
+                    )}
+                    {[5, 15, 30, 60].map((m) => (
+                      <button
+                        key={`clk-${m}`}
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={simMut.isPending}
+                        onClick={() => simMut.mutate(() => opsApi.advanceSimulatorClock('LIVE', m))}
+                      >
+                        <FastForward size={13} /> Clock +{m}m
+                      </button>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 10, background: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)', fontSize: 13 }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Elapsed Schedule Clock</span>
                     <span className="mono" style={{ fontWeight: 700 }}>
                       {(
@@ -945,7 +1094,13 @@ export const SimulatorPage: React.FC = () => {
                           className="btn btn-secondary btn-sm"
                           disabled={simMut.isPending || selectedTrain.simulation.phase === 'ARRIVED'}
                           onClick={() =>
-                            simMut.mutate(() => opsApi.advanceSimulator(selectedTrain.scheduleId, m))
+                            simMut.mutate(() =>
+                              opsApi.advanceSimulator(
+                                selectedTrain.scheduleId,
+                                m,
+                                runScope(selectedTrain)
+                              )
+                            )
                           }
                         >
                           <FastForward size={13} /> +{m}m
@@ -1172,7 +1327,9 @@ export const SimulatorPage: React.FC = () => {
           if (confirmResetTarget === 'all') {
             handleResetAll();
           } else if (selectedTrain) {
-            simMut.mutate(() => opsApi.resetSimulator(selectedTrain.scheduleId));
+            simMut.mutate(() =>
+              opsApi.resetSimulator(selectedTrain.scheduleId, runScope(selectedTrain))
+            );
           }
         }}
         onCancel={() => setConfirmResetTarget(null)}

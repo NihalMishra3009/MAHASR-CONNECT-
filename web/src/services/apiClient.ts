@@ -1,4 +1,9 @@
-import type { PublicSharedJourneyDto, StationNavEdgeDto } from '@pravaha/contracts';
+import type {
+  PublicSharedJourneyDto,
+  RunMode,
+  SimulationClockDto,
+  StationNavEdgeDto,
+} from '@pravaha/contracts';
 import { ENV } from '../config/env';
 import {
   GateScanResponse,
@@ -102,7 +107,7 @@ export class OperationsApiClient {
   }
 
   getTrains() {
-    return this.request<{ trains: OpsTrainSummary[] }>('/api/operations/trains');
+    return this.request<{ trains: OpsTrainSummary[]; clock?: SimulationClockDto }>('/api/operations/trains');
   }
 
   getTrainDetail(scheduleId: number) {
@@ -221,81 +226,179 @@ export class OperationsApiClient {
     return this.request<{ events: OpsEventRecord[] }>(`/api/operations/events?${qs.toString()}`);
   }
 
-  // Shared Backend Train Simulator Controls (Role-Protected via /api/operations/simulator)
-  startSimulator(scheduleId: number, speedMultiplier?: number) {
+  // Shared Backend Train Simulator & Centralized Clock Controls (Role-Protected)
+  getSimulatorClock(environment: RunMode = 'LIVE') {
+    return this.request<{ clock: SimulationClockDto }>(
+      `/api/operations/simulator/clock?environment=${environment}`
+    );
+  }
+
+  startSimulatorClock(params: {
+    environment?: RunMode;
+    activeRunDate?: string;
+    speedMultiplier?: number;
+    simMinutesSinceMidnight?: number;
+  }) {
+    return this.request<{ clock: SimulationClockDto }>('/api/operations/simulator/clock/start', {
+      method: 'POST',
+      body: JSON.stringify({ environment: 'LIVE', ...params }),
+    });
+  }
+
+  pauseSimulatorClock(environment: RunMode = 'LIVE') {
+    return this.request<{ clock: SimulationClockDto }>('/api/operations/simulator/clock/pause', {
+      method: 'POST',
+      body: JSON.stringify({ environment }),
+    });
+  }
+
+  resetSimulatorClock(params: {
+    environment?: RunMode;
+    activeRunDate?: string;
+    simMinutesSinceMidnight?: number;
+  }) {
+    return this.request<{ clock: SimulationClockDto }>('/api/operations/simulator/clock/reset', {
+      method: 'POST',
+      body: JSON.stringify({ environment: 'LIVE', ...params }),
+    });
+  }
+
+  setSimulatorClockSpeed(environment: RunMode = 'LIVE', speedMultiplier: number) {
+    return this.request<{ clock: SimulationClockDto }>('/api/operations/simulator/clock/speed', {
+      method: 'POST',
+      body: JSON.stringify({ environment, speedMultiplier }),
+    });
+  }
+
+  advanceSimulatorClock(environment: RunMode = 'LIVE', deltaSimMinutes: number) {
+    return this.request<{ clock: SimulationClockDto; updatedRuns: SimulationSnapshot[] }>(
+      '/api/operations/simulator/clock/advance',
+      {
+        method: 'POST',
+        body: JSON.stringify({ environment, deltaSimMinutes }),
+      }
+    );
+  }
+
+  startSimulator(
+    scheduleId: number,
+    speedMultiplier?: number,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/start`,
       {
         method: 'POST',
-        body: JSON.stringify({ speedMultiplier }),
+        body: JSON.stringify({ speedMultiplier, ...(scope ?? {}) }),
       }
     );
   }
 
-  pauseSimulator(scheduleId: number) {
+  pauseSimulator(
+    scheduleId: number,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/pause`,
-      { method: 'POST' }
+      {
+        method: 'POST',
+        body: JSON.stringify(scope ?? {}),
+      }
     );
   }
 
-  resetSimulator(scheduleId: number) {
+  resetSimulator(
+    scheduleId: number,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/reset`,
-      { method: 'POST' }
+      {
+        method: 'POST',
+        body: JSON.stringify(scope ?? {}),
+      }
     );
   }
 
-  setSimulatorSpeed(scheduleId: number, speedMultiplier: number) {
+  setSimulatorSpeed(
+    scheduleId: number,
+    speedMultiplier: number,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/speed`,
       {
         method: 'POST',
-        body: JSON.stringify({ speedMultiplier }),
+        body: JSON.stringify({ speedMultiplier, ...(scope ?? {}) }),
       }
     );
   }
 
-  advanceSimulator(scheduleId: number, deltaSimMinutes: number) {
+  advanceSimulator(
+    scheduleId: number,
+    deltaSimMinutes: number,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/advance`,
       {
         method: 'POST',
-        body: JSON.stringify({ deltaSimMinutes }),
+        body: JSON.stringify({ deltaSimMinutes, ...(scope ?? {}) }),
       }
     );
   }
 
-  openBoarding(scheduleId: number) {
+  openBoarding(
+    scheduleId: number,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/open-boarding`,
-      { method: 'POST' }
+      {
+        method: 'POST',
+        body: JSON.stringify(scope ?? {}),
+      }
     );
   }
 
-  triggerDelay(scheduleId: number, delayMinutes: number, reason: string) {
+  triggerDelay(
+    scheduleId: number,
+    delayMinutes: number,
+    reason: string,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/delay`,
       {
         method: 'POST',
-        body: JSON.stringify({ delayMinutes, reason }),
+        body: JSON.stringify({ delayMinutes, reason, ...(scope ?? {}) }),
       }
     );
   }
 
-  triggerApproach(scheduleId: number) {
+  triggerApproach(
+    scheduleId: number,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/trigger-approach`,
-      { method: 'POST' }
+      {
+        method: 'POST',
+        body: JSON.stringify(scope ?? {}),
+      }
     );
   }
 
-  cancelSimulatorRun(scheduleId: number, reason?: string) {
+  cancelSimulatorRun(
+    scheduleId: number,
+    reason?: string,
+    scope?: { runDate?: string; runMode?: RunMode; trainRunId?: number }
+  ) {
     return this.request<{ simulation: SimulationSnapshot }>(
       `/api/operations/simulator/${scheduleId}/cancel`,
       {
         method: 'POST',
-        body: JSON.stringify(reason ? { reason } : {}),
+        body: JSON.stringify({ ...(reason ? { reason } : {}), ...(scope ?? {}) }),
       }
     );
   }

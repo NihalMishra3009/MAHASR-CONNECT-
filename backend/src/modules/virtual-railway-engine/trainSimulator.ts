@@ -13,7 +13,7 @@ import { PoolClient } from 'pg';
 import { env } from '../../config/env';
 import { pool, query, withTransactionRetry } from '../../db/pool';
 import { enqueueOutboxEvent } from '../../realtime/outbox';
-import { emitScheduleTelemetry } from '../../realtime/socketServer';
+import { emitClockUpdate, emitScheduleTelemetry } from '../../realtime/socketServer';
 import {
   ensureTrainRunInTx,
   formatDateOnly,
@@ -187,24 +187,154 @@ export class TrainSimulatorEngine {
          RETURNING *`,
         [envMode, nextDate, nextMin, nextSpeed]
       );
+
+      // Keep active environment run speeds & timestamps synchronized so resuming never jumps
+      await client.query(
+        `UPDATE train_runs
+         SET speed_multiplier = $3,
+             updated_at = NOW()
+         WHERE run_mode = $1 AND run_date = $2::date`,
+        [envMode, nextDate, nextSpeed]
+      );
+
       return toClockDto(updated.rows[0]);
     });
 
-    await this.syncRunsWithClock(envMode, dto.activeRunDate, dto.simMinutesSinceMidnight);
+    emitClockUpdate(dto);
+    await this.syncRunsWithClock(envMode, dto.activeRunDate, dto.simMinutesSinceMidnight, dto);
     return dto;
   }
 
   async pauseClock(environment: RunMode = 'SANDBOX'): Promise<SimulationClockDto> {
-    return withTransactionRetry(async (client) => {
-      const updated = await client.query<ClockRow>(
-        `UPDATE simulation_clock
-         SET is_running = FALSE, version = version + 1, updated_at = NOW()
-         WHERE environment = $1
-         RETURNING *`,
+    const result = await withTransactionRetry(async (client) => {
+      const cur = await client.query<ClockRow>(
+        'SELECT * FROM simulation_clock WHERE environment = $1 FOR UPDATE',
         [environment]
       );
-      return toClockDto(updated.rows[0]);
+      if (cur.rowCount === 0) {
+        const created = await client.query<ClockRow>(
+          `INSERT INTO simulation_clock (environment, active_run_date, sim_minutes_since_midnight, speed_multiplier, is_running, last_wall_tick_at, version)
+           VALUES ($1, CURRENT_DATE, 360, 120, FALSE, NOW(), 1)
+           RETURNING *`,
+          [environment]
+        );
+        return { clock: toClockDto(created.rows[0]), pausedRunIds: [] as number[] };
+      }
+
+      const row = cur.rows[0];
+      let nextMinutes = Number(row.sim_minutes_since_midnight);
+      if (row.is_running) {
+        const dtSec = Math.min(
+          2.5,
+          Math.max(0, (Date.now() - new Date(row.last_wall_tick_at).getTime()) / 1000)
+        );
+        nextMinutes = Math.min(1439.999, nextMinutes + (dtSec / 60) * row.speed_multiplier);
+      }
+
+      const updated = await client.query<ClockRow>(
+        `UPDATE simulation_clock
+         SET is_running = FALSE,
+             sim_minutes_since_midnight = $2,
+             last_wall_tick_at = NOW(),
+             version = version + 1,
+             updated_at = NOW()
+         WHERE environment = $1
+         RETURNING *`,
+        [environment, nextMinutes]
+      );
+
+      const pausedRuns = await client.query<{ id: number }>(
+        `UPDATE train_runs
+         SET is_running = FALSE, updated_at = NOW()
+         WHERE run_mode = $1 AND is_running = TRUE
+         RETURNING id`,
+        [environment]
+      );
+
+      return {
+        clock: toClockDto(updated.rows[0]),
+        pausedRunIds: pausedRuns.rows.map((r) => parseInt(String(r.id), 10)),
+      };
     });
+
+    emitClockUpdate(result.clock);
+    for (const runId of result.pausedRunIds) {
+      const snap = await this.getRunSnapshot(runId);
+      if (snap) {
+        emitScheduleTelemetry(snap.scheduleId, { simulation: snap }, snap.trainRunId);
+      }
+    }
+    return result.clock;
+  }
+
+  async setClockSpeed(environment: RunMode = 'SANDBOX', speedMultiplier: number): Promise<SimulationClockDto> {
+    const result = await withTransactionRetry(async (client) => {
+      let cur = await client.query<ClockRow>(
+        'SELECT * FROM simulation_clock WHERE environment = $1 FOR UPDATE',
+        [environment]
+      );
+      if (cur.rowCount === 0) {
+        cur = await client.query<ClockRow>(
+          `INSERT INTO simulation_clock (environment, active_run_date, sim_minutes_since_midnight, speed_multiplier, is_running)
+           VALUES ($1, CURRENT_DATE, 360, $2, FALSE)
+           RETURNING *`,
+          [environment, speedMultiplier]
+        );
+      }
+      const row = cur.rows[0];
+      let settledMinutes = Number(row.sim_minutes_since_midnight);
+      // Settle only the tiny elapsed slice at the previous speed before switching multipliers
+      if (row.is_running) {
+        const dtSec = Math.min(
+          2.5,
+          Math.max(0, (Date.now() - new Date(row.last_wall_tick_at).getTime()) / 1000)
+        );
+        settledMinutes = Math.min(1439.999, settledMinutes + (dtSec / 60) * row.speed_multiplier);
+      }
+
+      const updated = await client.query<ClockRow>(
+        `UPDATE simulation_clock
+         SET speed_multiplier = $2,
+             sim_minutes_since_midnight = $3,
+             last_wall_tick_at = NOW(),
+             version = version + 1,
+             updated_at = NOW()
+         WHERE environment = $1
+         RETURNING *`,
+        [environment, speedMultiplier, settledMinutes]
+      );
+
+      const clockDto = toClockDto(updated.rows[0]);
+      const syncedRuns = await client.query<{ id: number }>(
+        `UPDATE train_runs
+         SET speed_multiplier = $3, updated_at = NOW()
+         WHERE run_mode = $1 AND run_date = $2::date
+         RETURNING id`,
+        [environment, clockDto.activeRunDate, speedMultiplier]
+      );
+
+      return {
+        clock: clockDto,
+        runIds: syncedRuns.rows.map((r) => parseInt(String(r.id), 10)),
+      };
+    });
+
+    emitClockUpdate(result.clock);
+    if (result.clock.isRunning) {
+      await this.syncRunsWithClock(
+        environment,
+        result.clock.activeRunDate,
+        result.clock.simMinutesSinceMidnight,
+        result.clock
+      );
+    }
+    for (const runId of result.runIds) {
+      const snap = await this.getRunSnapshot(runId);
+      if (snap) {
+        emitScheduleTelemetry(snap.scheduleId, { simulation: snap }, snap.trainRunId);
+      }
+    }
+    return result.clock;
   }
 
   async resetClock(params: {
@@ -215,7 +345,7 @@ export class TrainSimulatorEngine {
     const envMode: RunMode = params.environment ?? 'SANDBOX';
     const nextMin = params.simMinutesSinceMidnight ?? 360;
 
-    return withTransactionRetry(async (client) => {
+    const resetResult = await withTransactionRetry(async (client) => {
       const cur = await client.query<ClockRow>(
         'SELECT * FROM simulation_clock WHERE environment = $1 FOR UPDATE',
         [envMode]
@@ -237,18 +367,25 @@ export class TrainSimulatorEngine {
         [envMode, nextDate, nextMin]
       );
 
+      const resetSnaps: RailwayRunSnapshot[] = [];
       if (envMode === 'SANDBOX') {
         const sandboxRuns = await client.query<{ id: number }>(
           `SELECT id FROM train_runs WHERE run_mode = 'SANDBOX' AND run_date = $1::date FOR UPDATE`,
           [nextDate]
         );
         for (const r of sandboxRuns.rows) {
-          await this.resetRunInTx(client, parseInt(String(r.id), 10));
+          resetSnaps.push(await this.resetRunInTx(client, parseInt(String(r.id), 10)));
         }
       }
 
-      return toClockDto(updated.rows[0]);
+      return { clock: toClockDto(updated.rows[0]), resetSnaps };
     });
+
+    emitClockUpdate(resetResult.clock);
+    for (const snap of resetResult.resetSnaps) {
+      emitScheduleTelemetry(snap.scheduleId, { simulation: snap }, snap.trainRunId);
+    }
+    return resetResult.clock;
   }
 
   async advanceClock(
@@ -292,10 +429,12 @@ export class TrainSimulatorEngine {
       return dto;
     });
 
+    emitClockUpdate(clock);
     const updatedRuns = await this.syncRunsWithClock(
       environment,
       clock.activeRunDate,
-      clock.simMinutesSinceMidnight
+      clock.simMinutesSinceMidnight,
+      clock
     );
     return { clock, updatedRuns };
   }
@@ -303,7 +442,8 @@ export class TrainSimulatorEngine {
   private async syncRunsWithClock(
     environment: RunMode,
     activeRunDate: string,
-    clockMinutesSinceMidnight: number
+    clockMinutesSinceMidnight: number,
+    clockState?: SimulationClockDto
   ): Promise<RailwayRunSnapshot[]> {
     const schedRes = await query<{ id: number }>('SELECT id FROM schedules ORDER BY id ASC');
     const updatedRuns: RailwayRunSnapshot[] = [];
@@ -313,6 +453,12 @@ export class TrainSimulatorEngine {
 
       await withTransactionRetry(async (client) => {
         const run = await ensureTrainRunInTx(client, s.id, activeRunDate, environment, true);
+        if (clockState && run.speed_multiplier !== clockState.speedMultiplier) {
+          await client.query(`UPDATE train_runs SET speed_multiplier = $2 WHERE id = $1`, [
+            run.id,
+            clockState.speedMultiplier,
+          ]);
+        }
         if (run.phase === 'ARRIVED' || run.phase === 'CANCELLED') {
           return;
         }
@@ -341,6 +487,12 @@ export class TrainSimulatorEngine {
             );
             if (joinedRes.rows[0]) {
               await this.openStopBoardingInTx(client, joinedRes.rows[0], firstStop, `CLOCK:${environment}`);
+              if (clockState?.isRunning) {
+                await client.query(`UPDATE train_runs SET is_running = TRUE, updated_at = NOW() WHERE id = $1`, [
+                  run.id,
+                ]);
+              }
+              telemetryPayload = await this.fetchJoinedRunSnapshot(client, run.id);
             }
           }
           return;
@@ -348,6 +500,11 @@ export class TrainSimulatorEngine {
 
         const targetElapsed = Math.min(effectiveSpan, Math.max(0, clockMinutesSinceMidnight - originDepMin));
         if (targetElapsed > currentElapsed || (run.phase === 'SCHEDULED' && targetElapsed === 0)) {
+          if (clockState?.isRunning && !run.is_running) {
+            await client.query(`UPDATE train_runs SET is_running = TRUE, updated_at = NOW() WHERE id = $1`, [
+              run.id,
+            ]);
+          }
           const delta = Math.max(0.1, targetElapsed - currentElapsed);
           const { snapshot } = await this.advanceRunInTx(client, run.id, delta, `CLOCK:${environment}`);
           telemetryPayload = snapshot;
@@ -1042,14 +1199,18 @@ export class TrainSimulatorEngine {
       }
 
       const kin = this.computeKinematics(stops, Number(run.elapsed_sim_minutes));
+      const monotonicProgress = Math.max(Number(run.progress_ratio), kin.progressRatio);
+      const monotonicKm = Math.max(Number(run.current_km), kin.currentKm);
       await client.query(
         `UPDATE train_runs
          SET delay_minutes = $2,
-             eta_next_station_min = $3,
-             eta_destination_min = $4,
+             progress_ratio = $3,
+             current_km = $4,
+             eta_next_station_min = $5,
+             eta_destination_min = $6,
              updated_at = NOW()
          WHERE id = $1`,
-        [targetRunId, delayMinutes, kin.etaNextStationMin, kin.etaDestinationMin]
+        [targetRunId, delayMinutes, monotonicProgress, monotonicKm, kin.etaNextStationMin, kin.etaDestinationMin]
       );
 
       await client.query(
@@ -1440,6 +1601,9 @@ export class TrainSimulatorEngine {
       nextBoardingStatus = run.boarding_status as BoardingStatus;
     }
 
+    const safeProgressRatio = Math.max(Number(run.progress_ratio), kin.progressRatio);
+    const safeCurrentKm = Math.max(Number(run.current_km), kin.currentKm);
+
     await client.query(
       `UPDATE train_runs
        SET elapsed_sim_minutes = $2,
@@ -1458,8 +1622,8 @@ export class TrainSimulatorEngine {
       [
         run.id,
         nextElapsed,
-        kin.progressRatio,
-        kin.currentKm,
+        safeProgressRatio,
+        safeCurrentKm,
         kin.currentSpeedKmh,
         kin.currentStationCode,
         kin.nextStationCode,
@@ -1614,25 +1778,39 @@ export class TrainSimulatorEngine {
     if (this.isTicking) return;
     this.isTicking = true;
     try {
-      // 1. Advance active environment clocks
+      // 1. Advance active environment clocks monotonically using bounded wall-clock elapsed time
       const clocks = await pool.query<ClockRow>(
         'SELECT * FROM simulation_clock WHERE is_running = TRUE'
       );
       for (const clk of clocks.rows) {
-        const dtSec = Math.min(5, Math.max(0.1, (Date.now() - new Date(clk.last_wall_tick_at).getTime()) / 1000));
+        const dtSec = Math.min(2.5, Math.max(0.05, (Date.now() - new Date(clk.last_wall_tick_at).getTime()) / 1000));
         const deltaMin = (dtSec / 60) * clk.speed_multiplier;
         await this.advanceClock(clk.environment, deltaMin);
       }
 
-      // 2. Advance individually started train_runs whose clock is paused
-      const runs = await pool.query<{ id: number; schedule_id: number; speed_multiplier: number }>(
-        `SELECT tr.id, tr.schedule_id, tr.speed_multiplier
+      // 2. Advance individually started train_runs when clock is paused, on a different date, or before run departure
+      const runs = await pool.query<{
+        id: number;
+        schedule_id: number;
+        speed_multiplier: number;
+        updated_at: Date;
+      }>(
+        `SELECT tr.id, tr.schedule_id, tr.speed_multiplier, tr.updated_at
          FROM train_runs tr
          JOIN simulation_clock sc ON sc.environment = tr.run_mode
-         WHERE tr.is_running = TRUE AND sc.is_running = FALSE`
+         WHERE tr.is_running = TRUE
+           AND (
+             sc.is_running = FALSE
+             OR tr.run_date <> sc.active_run_date
+             OR sc.sim_minutes_since_midnight < COALESCE(
+               (SELECT MIN(trs.scheduled_departure_min) FROM train_run_stops trs WHERE trs.train_run_id = tr.id),
+               0
+             )
+           )`
       );
       for (const row of runs.rows) {
-        const deltaMin = (env.simulatorTickMs / 60000) * row.speed_multiplier;
+        const dtSec = Math.min(2.5, Math.max(0.05, (Date.now() - new Date(row.updated_at).getTime()) / 1000));
+        const deltaMin = (dtSec / 60) * row.speed_multiplier;
         await this.advanceSimulation(row.schedule_id, deltaMin, { trainRunId: parseInt(String(row.id), 10) });
       }
     } catch (err) {

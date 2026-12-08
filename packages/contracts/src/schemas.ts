@@ -270,6 +270,15 @@ export const simulationClockResetSchema = z
   .optional()
   .default({ environment: 'SANDBOX' });
 
+export const simulationClockSpeedSchema = z.object({
+  environment: z.enum(['LIVE', 'SANDBOX']).default('SANDBOX'),
+  speedMultiplier: z
+    .number()
+    .int()
+    .min(SIMULATOR_BOUNDS.minSpeedMultiplier)
+    .max(SIMULATOR_BOUNDS.maxSpeedMultiplier),
+});
+
 // 3A — Station Navigation Schemas
 export const stationNavigationQuerySchema = z.object({
   fromNode: z.string().trim().min(1).max(48).optional(),

@@ -53,6 +53,9 @@ export const QrTicketScreen: React.FC = () => {
     if (fromContext) {
       setBooking(fromContext);
     }
+  }, [bookingId, bookings]);
+
+  useEffect(() => {
     apiClient
       .getBooking(bookingId)
       .then((res) => setBooking(res.booking))
@@ -66,7 +69,7 @@ export const QrTicketScreen: React.FC = () => {
       .catch(() => {
         // Offline or cancelled
       });
-  }, [bookingId, bookings, listShareLinks]);
+  }, [bookingId, listShareLinks]);
 
   const handleVerifyQr = async () => {
     if (!booking?.ticket?.qrPayload) return;

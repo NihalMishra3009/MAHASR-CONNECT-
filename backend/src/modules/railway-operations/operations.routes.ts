@@ -2,6 +2,10 @@ import {
   announcementSchema,
   gateScanSchema,
   platformAssignSchema,
+  simulationClockAdvanceSchema,
+  simulationClockResetSchema,
+  simulationClockSpeedSchema,
+  simulationClockStartSchema,
   simulatorAdvanceSchema,
   simulatorCancelRunSchema,
   simulatorDelaySchema,
@@ -39,7 +43,9 @@ router.get('/trains', async (req, res, next) => {
     const runDate = typeof req.query.date === 'string' ? req.query.date : undefined;
     const runMode: RunMode | undefined = req.query.runMode === 'SANDBOX' ? 'SANDBOX' : req.query.runMode === 'LIVE' ? 'LIVE' : undefined;
     const trains = await fleetService.listTrains(runDate, runMode);
-    res.json({ trains });
+    const resolvedMode: RunMode = runMode ?? 'LIVE';
+    const clock = await trainSimulator.getClock(resolvedMode);
+    res.json({ trains, clock });
   } catch (err) {
     next(err);
   }
@@ -190,6 +196,78 @@ router.get('/events', async (req, res, next) => {
 });
 
 // Role-protected Operations Simulator Endpoints
+router.get('/simulator/clock', async (req, res, next) => {
+  try {
+    const envMode: RunMode = req.query.environment === 'SANDBOX' ? 'SANDBOX' : 'LIVE';
+    const clock = await trainSimulator.getClock(envMode);
+    res.json({ clock });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/simulator/clock/start', async (req, res, next) => {
+  try {
+    const body = simulationClockStartSchema.parse({
+      ...(req.body ?? {}),
+      environment: req.body?.environment ?? 'LIVE',
+    });
+    const clock = await trainSimulator.startClock(body);
+    res.json({ clock });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/simulator/clock/pause', async (req, res, next) => {
+  try {
+    const envMode: RunMode = req.body?.environment === 'SANDBOX' ? 'SANDBOX' : 'LIVE';
+    const clock = await trainSimulator.pauseClock(envMode);
+    res.json({ clock });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/simulator/clock/reset', async (req, res, next) => {
+  try {
+    const body = simulationClockResetSchema.parse({
+      ...(req.body ?? {}),
+      environment: req.body?.environment ?? 'LIVE',
+    });
+    const clock = await trainSimulator.resetClock(body);
+    res.json({ clock });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/simulator/clock/speed', async (req, res, next) => {
+  try {
+    const body = simulationClockSpeedSchema.parse({
+      ...(req.body ?? {}),
+      environment: req.body?.environment ?? 'LIVE',
+    });
+    const clock = await trainSimulator.setClockSpeed(body.environment, body.speedMultiplier);
+    res.json({ clock });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/simulator/clock/advance', async (req, res, next) => {
+  try {
+    const body = simulationClockAdvanceSchema.parse({
+      ...(req.body ?? {}),
+      environment: req.body?.environment ?? 'LIVE',
+    });
+    const result = await trainSimulator.advanceClock(body.environment, body.deltaSimMinutes);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post('/simulator/:scheduleId/start', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);

@@ -23,6 +23,7 @@ import {
 } from '../constants/journeyStates';
 import { useApp } from '../context/AppContext';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
+import { formatClockIst } from '../services/clockSync';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 type JourneyNav = CompositeNavigationProp<
@@ -36,12 +37,15 @@ export const LiveJourneyScreen: React.FC = () => {
   const {
     activeBooking,
     simulationBySchedule,
+    simulationByRun,
+    simulationClock,
     isOnline,
     dataFreshnessLabel,
     pendingOfflineActionsCount,
     orchestrationByBooking,
     recoveryByBooking,
     refreshSimulation,
+    refreshClock,
     refreshOrchestration,
     refreshRecovery,
     acknowledgeRecommendation,
@@ -51,8 +55,12 @@ export const LiveJourneyScreen: React.FC = () => {
 
   const [recoveryBusyId, setRecoveryBusyId] = useState<string | null>(null);
 
+  const bookedRunId =
+    activeBooking?.trainRunId != null ? Number(activeBooking.trainRunId) : undefined;
   const sim = activeBooking
-    ? simulationBySchedule[activeBooking.scheduleId] ?? activeBooking.simulation
+    ? (bookedRunId ? simulationByRun[bookedRunId] : undefined) ??
+      simulationBySchedule[activeBooking.scheduleId] ??
+      activeBooking.simulation
     : null;
   const orch = activeBooking ? orchestrationByBooking[activeBooking.id] : undefined;
   const offers = activeBooking ? recoveryByBooking[activeBooking.id] ?? [] : [];
@@ -72,10 +80,23 @@ export const LiveJourneyScreen: React.FC = () => {
 
   useEffect(() => {
     if (!activeBooking) return;
-    void refreshSimulation(activeBooking.scheduleId);
+    void refreshSimulation(activeBooking.scheduleId, {
+      ...(activeBooking.trainRunId ? { trainRunId: activeBooking.trainRunId } : {}),
+      runDate: activeBooking.travelDate,
+    });
+    void refreshClock();
     void refreshOrchestration(activeBooking.id);
     void refreshRecovery(activeBooking.id);
-  }, [activeBooking?.id, activeBooking?.scheduleId, refreshOrchestration, refreshRecovery, refreshSimulation]);
+  }, [
+    activeBooking?.id,
+    activeBooking?.scheduleId,
+    activeBooking?.trainRunId,
+    activeBooking?.travelDate,
+    refreshClock,
+    refreshOrchestration,
+    refreshRecovery,
+    refreshSimulation,
+  ]);
 
   const handleAcceptRecovery = (offer: JourneyRecoveryOfferDto) => {
     Alert.alert(
@@ -254,6 +275,24 @@ export const LiveJourneyScreen: React.FC = () => {
     );
   };
 
+  useEffect(() => {
+    if (__DEV__ && activeBooking) {
+      console.log(
+        `[MobileDiag:LiveScreen] bookingRef=${activeBooking.bookingRef} state=${activeBooking.journeyState} bookedRun=${JSON.stringify(activeBooking.trainRunId)} date=${activeBooking.travelDate} simRun=${sim?.trainRunId ?? 'none'} simPhase=${sim?.phase ?? 'none'} simElapsed=${sim?.elapsedSimMinutes ?? 'none'} km=${sim?.currentKm ?? 'none'} simSpeed=${sim?.speedMultiplier ?? 'none'} clkMin=${simulationClock?.simMinutesSinceMidnight ?? 'none'} clkSpeed=${simulationClock?.speedMultiplier ?? 'none'} clkRun=${simulationClock?.isRunning ?? 'none'}`
+      );
+    }
+  }, [
+    activeBooking,
+    sim?.trainRunId,
+    sim?.phase,
+    sim?.elapsedSimMinutes,
+    sim?.currentKm,
+    sim?.speedMultiplier,
+    simulationClock?.simMinutesSinceMidnight,
+    simulationClock?.speedMultiplier,
+    simulationClock?.isRunning,
+  ]);
+
   if (!activeBooking) {
     return (
       <ScreenContainer
@@ -410,7 +449,11 @@ export const LiveJourneyScreen: React.FC = () => {
           <View style={styles.metricBox}>
             <Text style={styles.metricLabel}>{t('liveJourney.simClock')}</Text>
             <Text style={styles.metricVal}>
-              {t('liveJourney.accelerated', { mult: sim?.speedMultiplier ?? 120 })}
+              {simulationClock
+                ? `${formatClockIst(simulationClock.simMinutesSinceMidnight)} • ${
+                    simulationClock.speedMultiplier
+                  }×${simulationClock.isRunning || sim?.isRunning ? '' : ' (Paused)'}`
+                : t('liveJourney.accelerated', { mult: sim?.speedMultiplier ?? 120 })}
             </Text>
           </View>
         </View>

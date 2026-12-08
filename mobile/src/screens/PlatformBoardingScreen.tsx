@@ -27,7 +27,7 @@ export const PlatformBoardingScreen: React.FC = () => {
   const route = useRoute<BoardingRoute>();
   const navigation = useNavigation<BoardingNav>();
   const { bookingId } = route.params;
-  const { bookings, simulationBySchedule, refreshBookings, setSelectedBookingId } =
+  const { bookings, simulationBySchedule, simulationByRun, refreshBookings, setSelectedBookingId } =
     useApp();
 
   const [booking, setBooking] = useState<BookingDetail | null>(
@@ -46,9 +46,14 @@ export const PlatformBoardingScreen: React.FC = () => {
   }, [bookingId]);
 
   useEffect(() => {
+    const updated = bookings.find((b) => b.id === bookingId);
+    if (updated) setBooking(updated);
+  }, [bookingId, bookings]);
+
+  useEffect(() => {
     setSelectedBookingId(bookingId);
     void loadBooking();
-  }, [bookingId, loadBooking, setSelectedBookingId, bookings]);
+  }, [bookingId, loadBooking, setSelectedBookingId]);
 
   if (loading || !booking) {
     return (
@@ -60,7 +65,11 @@ export const PlatformBoardingScreen: React.FC = () => {
     );
   }
 
-  const sim = simulationBySchedule[booking.scheduleId] ?? booking.simulation;
+  const runIdNum = booking.trainRunId != null ? Number(booking.trainRunId) : undefined;
+  const sim =
+    (runIdNum ? simulationByRun[runIdNum] : undefined) ??
+    simulationBySchedule[booking.scheduleId] ??
+    booking.simulation;
   const boardingStatus = sim?.boardingStatus ?? booking.boardingStatus;
   const stateMeta = getLocalizedJourneyStateMeta(booking.journeyState, t);
   const passengerCoach = booking.passengers[0]?.coachCode;

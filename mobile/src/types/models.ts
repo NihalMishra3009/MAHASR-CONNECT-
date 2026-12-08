@@ -139,6 +139,9 @@ export interface CoachLayout {
 }
 
 export interface SimulationStateSnapshot {
+  trainRunId?: number;
+  runDate?: string;
+  runMode?: 'LIVE' | 'SANDBOX';
   scheduleId: number;
   trainId: number;
   trainNumber: string;
@@ -156,7 +159,7 @@ export interface SimulationStateSnapshot {
   delayMinutes: number;
   activePlatform: number;
   boardingStatus: BoardingStatus;
-  phase: 'SCHEDULED' | 'BOARDING' | 'EN_ROUTE' | 'APPROACHING' | 'ARRIVED';
+  phase: 'SCHEDULED' | 'BOARDING' | 'EN_ROUTE' | 'DWELLING' | 'APPROACHING' | 'ARRIVED' | 'CANCELLED';
   updatedAt: string;
 }
 
@@ -180,6 +183,7 @@ export interface BookingDetail {
   bookingRef: string;
   userId: string;
   scheduleId: number;
+  trainRunId?: number | null;
   trainId: number;
   trainNumber: string;
   trainName: string;

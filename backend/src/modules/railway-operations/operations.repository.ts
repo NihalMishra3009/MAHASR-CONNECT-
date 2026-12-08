@@ -23,6 +23,7 @@ export class OperationsRepository {
         origin_gate: string;
         is_running: boolean;
         speed_multiplier: number;
+        elapsed_sim_minutes: string;
         progress_ratio: string;
         current_km: string;
         current_speed_kmh: number;
@@ -45,7 +46,7 @@ export class OperationsRepository {
            r.destination_station_code as dest_code, dest.name as dest_name,
            COALESCE(trs_orig.assigned_platform, ts_orig.default_platform) as origin_platform,
            COALESCE(trs_orig.assigned_gate, ts_orig.default_gate) as origin_gate,
-           tr.is_running, tr.speed_multiplier, tr.progress_ratio, tr.current_km, tr.current_speed_kmh,
+           tr.is_running, tr.speed_multiplier, tr.elapsed_sim_minutes, tr.progress_ratio, tr.current_km, tr.current_speed_kmh,
            tr.current_station_code, tr.next_station_code, tr.eta_next_station_min, tr.eta_destination_min,
            tr.delay_minutes, tr.active_platform, tr.boarding_status, tr.phase, tr.telemetry_source, tr.updated_at as sim_updated_at
          FROM schedules s

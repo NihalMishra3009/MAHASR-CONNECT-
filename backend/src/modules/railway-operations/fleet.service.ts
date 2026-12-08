@@ -1,6 +1,6 @@
 import { RunMode } from '@pravaha/contracts';
 import { getRailwayDataProvider } from '../../providers/railway';
-import { getEnvironmentActiveDate } from '../virtual-railway-engine';
+import { getEnvironmentActiveDate, trainSimulator } from '../virtual-railway-engine';
 import { operationsRepository } from './operations.repository';
 
 export class FleetService {
@@ -12,8 +12,11 @@ export class FleetService {
         : await getEnvironmentActiveDate(runMode);
     await getRailwayDataProvider().listRunsForDate(runDate, runMode);
 
-    const { trainsRes, bookingsStatsRes, platformsSummaryRes, eventsRes } =
-      await operationsRepository.fetchOverviewRows(runDate, runMode);
+    const [{ trainsRes, bookingsStatsRes, platformsSummaryRes, eventsRes }, clock] =
+      await Promise.all([
+        operationsRepository.fetchOverviewRows(runDate, runMode),
+        trainSimulator.getClock(runMode),
+      ]);
 
     const trains = trainsRes.rows.map((r) => ({
       trainRunId: r.train_run_id ? parseInt(String(r.train_run_id), 10) : undefined,
@@ -45,8 +48,8 @@ export class FleetService {
         trainNumber: r.train_number,
         trainName: r.train_name,
         isRunning: Boolean(r.is_running),
-        speedMultiplier: r.speed_multiplier ?? 120,
-        elapsedSimMinutes: 0,
+        speedMultiplier: r.speed_multiplier ?? clock.speedMultiplier ?? 120,
+        elapsedSimMinutes: Number(r.elapsed_sim_minutes ?? 0),
         progressRatio: Number(r.progress_ratio ?? 0),
         currentKm: Number(r.current_km ?? 0),
         currentSpeedKmh: r.current_speed_kmh ?? 0,
@@ -109,6 +112,7 @@ export class FleetService {
         platformOccupancyPct: totalPlatforms > 0 ? Math.round((occupiedPlatforms / totalPlatforms) * 100) : 0,
       },
       trains,
+      clock,
       alerts,
       recentEvents: eventsRes.rows.map((e) => ({
         id: e.id,
@@ -133,7 +137,10 @@ export class FleetService {
         : await getEnvironmentActiveDate(runMode);
     await getRailwayDataProvider().listRunsForDate(runDate, runMode);
 
-    const rows = await operationsRepository.fetchTrainsSummaryRows(runDate, runMode);
+    const [rows, clock] = await Promise.all([
+      operationsRepository.fetchTrainsSummaryRows(runDate, runMode),
+      trainSimulator.getClock(runMode),
+    ]);
     return rows.map((r) => ({
       trainRunId: r.train_run_id ? parseInt(String(r.train_run_id), 10) : undefined,
       runDate,
@@ -168,7 +175,7 @@ export class FleetService {
         trainNumber: r.train_number,
         trainName: r.train_name,
         isRunning: Boolean(r.is_running),
-        speedMultiplier: r.speed_multiplier ?? 120,
+        speedMultiplier: r.speed_multiplier ?? clock.speedMultiplier ?? 120,
         elapsedSimMinutes: Number(r.elapsed_sim_minutes ?? 0),
         progressRatio: Number(r.progress_ratio ?? 0),
         currentKm: Number(r.current_km ?? 0),

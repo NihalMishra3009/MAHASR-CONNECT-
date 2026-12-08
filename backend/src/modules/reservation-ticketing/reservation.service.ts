@@ -44,7 +44,10 @@ function serializeHydratedBooking(
     id: r.id,
     bookingRef: r.booking_ref,
     userId: r.user_id,
-    trainRunId: r.train_run_id,
+    trainRunId:
+      r.train_run_id !== null && r.train_run_id !== undefined
+        ? parseInt(String(r.train_run_id), 10)
+        : null,
     originStopSequence: r.origin_stop_sequence,
     destinationStopSequence: r.destination_stop_sequence,
     runMode: r.run_mode ?? 'LIVE',
@@ -470,19 +473,28 @@ export class ReservationService {
     const rows = await reservationRepository.findHydratedBookingsByUser(userId);
     const railwayProvider = getRailwayDataProvider();
     const runIds = Array.from(
-      new Set(rows.map((r) => r.train_run_id).filter((id): id is number => id !== null))
+      new Set(
+        rows
+          .map((r) =>
+            r.train_run_id !== null && r.train_run_id !== undefined
+              ? parseInt(String(r.train_run_id), 10)
+              : null
+          )
+          .filter((id): id is number => id !== null && Number.isFinite(id))
+      )
     );
     const runEntries = await Promise.all(
       runIds.map(async (rid) => [rid, await railwayProvider.getRunSnapshot(rid)] as const)
     );
     const runMap = new Map(runEntries);
 
-    return rows.map((r) =>
-      serializeHydratedBooking(
-        r,
-        r.train_run_id ? (runMap.get(r.train_run_id) ?? null) : null
-      )
-    );
+    return rows.map((r) => {
+      const rid =
+        r.train_run_id !== null && r.train_run_id !== undefined
+          ? parseInt(String(r.train_run_id), 10)
+          : null;
+      return serializeHydratedBooking(r, rid ? (runMap.get(rid) ?? null) : null);
+    });
   }
 
   async getBookingDetail(bookingId: string, userId?: string) {

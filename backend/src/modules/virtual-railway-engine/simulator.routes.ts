@@ -1,6 +1,7 @@
 import {
   simulationClockAdvanceSchema,
   simulationClockResetSchema,
+  simulationClockSpeedSchema,
   simulationClockStartSchema,
   simulatorAdvanceSchema,
   simulatorCancelRunSchema,
@@ -79,6 +80,16 @@ router.post('/clock/reset', requireAuth, requireOperations, async (req, res, nex
   try {
     const body = simulationClockResetSchema.parse(req.body ?? {});
     const clock = await trainSimulator.resetClock(body);
+    res.json({ clock });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/clock/speed', requireAuth, requireOperations, async (req, res, next) => {
+  try {
+    const body = simulationClockSpeedSchema.parse(req.body);
+    const clock = await trainSimulator.setClockSpeed(body.environment, body.speedMultiplier);
     res.json({ clock });
   } catch (err) {
     next(err);

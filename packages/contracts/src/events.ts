@@ -25,6 +25,7 @@ export type DomainEventType =
 export type SocketInboundEventType =
   | OperationsEventType
   | DomainEventType
+  | 'SIMULATION_CLOCK_UPDATED'
   | 'NOTIFICATION_CREATED'
   | 'BOOKING_UPDATED'
   | 'RECOMMENDATION_UPDATED'
@@ -66,6 +67,7 @@ export interface ServerToClientEvents {
   PASSENGER_BOARDED: (envelope: RealtimeEventEnvelope<'PASSENGER_BOARDED'>) => void;
   DESTINATION_APPROACHING: (envelope: RealtimeEventEnvelope<'DESTINATION_APPROACHING'>) => void;
   JOURNEY_COMPLETED: (envelope: RealtimeEventEnvelope<'JOURNEY_COMPLETED'>) => void;
+  SIMULATION_CLOCK_UPDATED: (envelope: RealtimeEventEnvelope<'SIMULATION_CLOCK_UPDATED'>) => void;
   NOTIFICATION_CREATED: (envelope: RealtimeEventEnvelope<'NOTIFICATION_CREATED'>) => void;
   BOOKING_UPDATED: (envelope: RealtimeEventEnvelope<'BOOKING_UPDATED'>) => void;
   RECOMMENDATION_UPDATED: (envelope: RealtimeEventEnvelope<'RECOMMENDATION_UPDATED'>) => void;
