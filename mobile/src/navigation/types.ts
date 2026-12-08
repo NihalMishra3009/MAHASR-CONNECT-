@@ -1,8 +1,9 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
 import { CoachClass, TrainSearchResult } from '../types/models';
 
 export type RootStackParamList = {
   SplashOnboarding: undefined;
-  MainTabs: { screen?: keyof MainTabParamList } | undefined;
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   TrainSearchResults: {
     fromCode: string;
     toCode: string;

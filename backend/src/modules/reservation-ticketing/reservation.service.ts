@@ -6,6 +6,7 @@ import {
   computeDistanceRatio,
   computeSegmentKm,
   CORRIDOR_CONSTANTS,
+  JourneyState,
   RailwayRunSnapshot,
   RunMode,
   SimulationStateSnapshot,
@@ -510,6 +511,7 @@ export class ReservationService {
         'Passenger arrived at origin station concourse',
         'PASSENGER'
       );
+
       await enqueueOutboxEvent(client, {
         aggregateType: 'BOOKING',
         aggregateId: bookingId,
@@ -675,6 +677,7 @@ export class ReservationService {
 
       await reservationRepository.releaseBookingSeatSegments(client, bookingId);
       await client.query(`UPDATE tickets SET status = 'CANCELLED' WHERE booking_id = $1`, [bookingId]);
+
       await enqueueOutboxEvent(client, {
         aggregateType: 'BOOKING',
         aggregateId: bookingId,
@@ -688,15 +691,30 @@ export class ReservationService {
   }
 
   async requestAssistance(bookingId: string, userId: string, note?: string) {
-    const resolvedNote = note || 'Wheelchair & step-free escort requested';
-    const updated = await query(
+    const checkRes = await query<{ id: string; journey_state: JourneyState }>(
+      `SELECT id, journey_state FROM bookings WHERE id = $1 AND user_id = $2`,
+      [bookingId, userId]
+    );
+    if (checkRes.rowCount === 0) return null;
+    if (
+      checkRes.rows[0].journey_state === 'CANCELLED' ||
+      checkRes.rows[0].journey_state === 'COMPLETED'
+    ) {
+      throw createHttpError(
+        `Cannot request assistance for ${checkRes.rows[0].journey_state} booking`,
+        409
+      );
+    }
+
+    const resolvedNote = note?.trim() || 'Wheelchair & step-free escort requested';
+    await query(
       `UPDATE bookings
-       SET assistance_requested = TRUE, assistance_note = $3, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2
-       RETURNING id`,
+       SET assistance_requested = TRUE,
+           assistance_note = COALESCE(NULLIF(assistance_note, ''), $3),
+           updated_at = NOW()
+       WHERE id = $1 AND user_id = $2`,
       [bookingId, userId, resolvedNote]
     );
-    if (updated.rowCount === 0) return null;
     return this.getBookingDetail(bookingId, userId);
   }
 
@@ -812,10 +830,398 @@ export class ReservationService {
           trainName: row.train_name,
           assignedPlatform: row.assigned_platform,
           boardingGate: row.boarding_gate,
-          claims: sigCheck.data,
+        claims: sigCheck.data,
         },
       },
     };
+  }
+
+  /**
+   * Atomically executes passenger-confirmed journey recovery rebooking:
+   * locks original & target train runs in ascending ID order, checks segment availability on the
+   * target run, books replacement seats + QR ticket, cancels old booking, frees old segments,
+   * and marks the recovery offer ACCEPTED inside a single PostgreSQL transaction.
+   */
+  async executeRecoverySwap(input: {
+    originalBookingId: string;
+    userId: string;
+    targetScheduleId: number;
+    targetTrainRunId: number;
+    coachClass: CoachClass;
+    recoveryOfferId: string;
+  }) {
+    const newBookingId = await withTransactionRetry(async (client) => {
+      // Lock the recovery offer row first so concurrent acceptance requests serialize cleanly
+      const offerLock = await client.query<{
+        id: string;
+        user_id: string;
+        status: string;
+        expires_at: string;
+        is_self_service_confirmable: boolean;
+        requires_operator_assistance: boolean;
+      }>(
+        `SELECT id, user_id, status, expires_at, is_self_service_confirmable, requires_operator_assistance
+         FROM journey_recovery_offers
+         WHERE id = $1
+         FOR UPDATE`,
+        [input.recoveryOfferId]
+      );
+      if (offerLock.rowCount === 0) {
+        throw createHttpError('Recovery offer not found', 404);
+      }
+      const lockedOffer = offerLock.rows[0];
+      if (lockedOffer.user_id !== input.userId) {
+        throw createHttpError('Not authorized to accept this recovery offer', 403);
+      }
+      if (lockedOffer.status !== 'OFFERED') {
+        throw createHttpError(
+          `Recovery offer cannot be accepted in status ${lockedOffer.status}`,
+          409
+        );
+      }
+      if (new Date(lockedOffer.expires_at).getTime() <= Date.now()) {
+        await client.query(
+          `UPDATE journey_recovery_offers SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1`,
+          [input.recoveryOfferId]
+        );
+        throw createHttpError('Recovery offer has expired; refresh recovery options', 409);
+      }
+      if (!lockedOffer.is_self_service_confirmable || lockedOffer.requires_operator_assistance) {
+        throw createHttpError(
+          'This recovery suggestion requires operator assistance and cannot be self-confirmed directly',
+          400
+        );
+      }
+
+      const origRes = await client.query<{
+        id: string;
+        user_id: string;
+        schedule_id: number;
+        train_run_id: number;
+        train_id: number;
+        origin_code: string;
+        dest_code: string;
+        travel_date: string;
+        journey_state: JourneyState;
+        run_mode: 'LIVE' | 'SANDBOX';
+      }>(
+        `SELECT b.id, b.user_id, b.schedule_id, b.train_run_id, s.train_id,
+                os.code AS origin_code, ds.code AS dest_code,
+                TO_CHAR(b.travel_date, 'YYYY-MM-DD') AS travel_date,
+                b.journey_state, tr.run_mode
+         FROM bookings b
+         JOIN schedules s ON s.id = b.schedule_id
+         JOIN train_runs tr ON tr.id = b.train_run_id
+         JOIN stations os ON os.id = b.origin_station_id
+         JOIN stations ds ON ds.id = b.destination_station_id
+         WHERE b.id = $1`,
+        [input.originalBookingId]
+      );
+
+      if (origRes.rowCount === 0) {
+        throw createHttpError('Original booking not found', 404);
+      }
+      const orig = origRes.rows[0];
+      if (orig.user_id !== input.userId) {
+        throw createHttpError('Not authorized to modify this reservation', 403);
+      }
+      if (!['BOOKED', 'AT_STATION', 'BOARDING'].includes(orig.journey_state)) {
+        throw createHttpError(
+          `Cannot apply recovery swap to booking in state ${orig.journey_state}`,
+          409
+        );
+      }
+
+      const targetSchedRes = await client.query<{
+        id: number;
+        train_id: number;
+        train_number: string;
+        train_name: string;
+        base_fare_standard: number;
+        base_fare_executive: number;
+        base_fare_business: number;
+      }>(
+        `SELECT s.id, s.train_id, t.train_number, t.train_name,
+                s.base_fare_standard, s.base_fare_executive, s.base_fare_business
+         FROM schedules s
+         JOIN trains t ON t.id = s.train_id
+         WHERE s.id = $1`,
+        [input.targetScheduleId]
+      );
+      if (targetSchedRes.rowCount === 0) {
+        throw createHttpError('Candidate schedule not found', 404);
+      }
+      const targetSched = targetSchedRes.rows[0];
+
+      // Deterministic train_run lock order (ascending ID) prevents deadlocks
+      const runIdsToLock = Array.from(new Set([orig.train_run_id, input.targetTrainRunId])).sort(
+        (a, b) => a - b
+      );
+      for (const rId of runIdsToLock) {
+        await client.query(`SELECT id FROM train_runs WHERE id = $1 FOR UPDATE`, [rId]);
+      }
+
+      const targetRunRes = await client.query<{ phase: string; boarding_status: string }>(
+        `SELECT phase, boarding_status FROM train_runs WHERE id = $1`,
+        [input.targetTrainRunId]
+      );
+      if (targetRunRes.rowCount === 0) {
+        throw createHttpError('Candidate train run not found', 404);
+      }
+      const targetRun = targetRunRes.rows[0];
+      if (targetRun.phase === 'CANCELLED' || targetRun.phase === 'ARRIVED') {
+        throw createHttpError('Candidate train run is no longer open for booking', 409);
+      }
+
+      const origPassengersRes = await client.query<{
+        full_name: string;
+        age: number;
+        gender: 'MALE' | 'FEMALE' | 'OTHER';
+        id_type: 'AADHAAR' | 'PASSPORT' | 'PAN' | 'DRIVING_LICENSE';
+        id_last4: string;
+        seat_id: number;
+        accessibility_need: boolean;
+      }>(
+        `SELECT full_name, age, gender, id_type, id_last4, seat_id, accessibility_need
+         FROM passengers
+         WHERE booking_id = $1
+         ORDER BY id ASC`,
+        [input.originalBookingId]
+      );
+      const origPassengers = origPassengersRes.rows;
+      if (origPassengers.length === 0) {
+        throw createHttpError('No passengers found on original booking', 400);
+      }
+
+      const bounds = await reservationRepository.resolveRunSegmentBounds(
+        client,
+        input.targetTrainRunId,
+        orig.origin_code,
+        orig.dest_code
+      );
+      if (!bounds) {
+        throw createHttpError('Candidate train does not serve your origin-destination segment', 409);
+      }
+      if (bounds.boardingWindowStatus === 'CLOSED') {
+        throw createHttpError('Candidate train boarding window has already closed', 409);
+      }
+
+      // Find contiguous available seats on target run in requested class (prefer accessible seats when needed)
+      const needsAccessible = origPassengers.some((p) => p.accessibility_need);
+      const freeSeatsRes = await client.query<{
+        id: number;
+        coach_code: string;
+        seat_number: string;
+        coach_class: CoachClass;
+      }>(
+        `SELECT s.id, c.coach_code, s.seat_number, c.coach_class
+         FROM seats s
+         JOIN coaches c ON c.id = s.coach_id
+         WHERE c.train_id = $1
+           AND c.coach_class = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM booking_seat_segments bss
+             WHERE bss.train_run_id = $3
+               AND bss.seat_id = s.id
+               AND bss.segment_index >= $4
+               AND bss.segment_index < $5
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM seat_lock_segments sls
+             WHERE sls.train_run_id = $3
+               AND sls.seat_id = s.id
+               AND sls.segment_index >= $4
+               AND sls.segment_index < $5
+               AND sls.expires_at > NOW()
+               AND sls.locked_by_user_id != $6
+           )
+         ORDER BY ${needsAccessible ? 's.is_accessible DESC,' : ''} c.position_index ASC, s.row_num ASC, s.id ASC
+         LIMIT $7`,
+        [
+          targetSched.train_id,
+          input.coachClass,
+          input.targetTrainRunId,
+          bounds.fromSeq,
+          bounds.toSeq,
+          input.userId,
+          origPassengers.length,
+        ]
+      );
+
+      if (freeSeatsRes.rows.length < origPassengers.length) {
+        throw createHttpError(
+          `Only ${freeSeatsRes.rows.length} seats remain in ${input.coachClass} on candidate train; request station assistance instead.`,
+          409
+        );
+      }
+
+      const targetSeats = freeSeatsRes.rows;
+      const targetSeatIds = targetSeats.map((s) => s.id);
+      const origSeatIds = origPassengers.map((p) => p.seat_id);
+
+      // Lock original & candidate seats cleanly in ascending order per train
+      if (orig.train_id === targetSched.train_id) {
+        await reservationRepository.lockOrderedTrainSeats(
+          client,
+          orig.train_id,
+          Array.from(new Set([...origSeatIds, ...targetSeatIds]))
+        );
+      } else {
+        await reservationRepository.lockOrderedTrainSeats(client, orig.train_id, origSeatIds);
+        await reservationRepository.lockOrderedTrainSeats(client, targetSched.train_id, targetSeatIds);
+      }
+
+      // Cancel original booking & release original segments
+      await transitionBookingState(
+        client,
+        input.originalBookingId,
+        'CANCELLED',
+        `Recovered to Train ${targetSched.train_number} (offer ${input.recoveryOfferId})`,
+        `PASSENGER_RECOVERY:${input.userId}`
+      );
+      await reservationRepository.releaseBookingSeatSegments(client, input.originalBookingId);
+      await client.query(`UPDATE tickets SET status = 'CANCELLED' WHERE booking_id = $1`, [
+        input.originalBookingId,
+      ]);
+
+      const segmentKm = computeSegmentKm(bounds.fromDistanceKm, bounds.toDistanceKm);
+      const distanceRatio = computeDistanceRatio(segmentKm);
+      const fareByClass: Record<CoachClass, number> = {
+        STANDARD: targetSched.base_fare_standard,
+        EXECUTIVE: targetSched.base_fare_executive,
+        BUSINESS: targetSched.base_fare_business,
+      };
+      const perPaxFare = computeCoachClassFareInr(fareByClass[input.coachClass], distanceRatio);
+      const fareBreakdown = computeBookingFareBreakdown(origPassengers.map(() => perPaxFare));
+      const newBookingRef = generateBookingRef();
+
+      const newBookingRes = await client.query<{ id: string }>(
+        `INSERT INTO bookings (
+          booking_ref, user_id, schedule_id, train_run_id,
+          origin_station_id, destination_station_id, origin_stop_sequence, destination_stop_sequence,
+          travel_date, coach_class, journey_state, total_fare_inr, fare_breakdown,
+          assigned_platform, boarding_gate, boarding_status, payment_status
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10,'BOOKED',$11,$12,$13,$14,$15,'CONFIRMED')
+        RETURNING id`,
+        [
+          newBookingRef,
+          input.userId,
+          input.targetScheduleId,
+          input.targetTrainRunId,
+          bounds.fromStationId,
+          bounds.toStationId,
+          bounds.fromSeq,
+          bounds.toSeq,
+          orig.travel_date,
+          input.coachClass,
+          fareBreakdown.totalFareInr,
+          JSON.stringify(fareBreakdown),
+          bounds.assignedPlatform,
+          bounds.assignedGate,
+          bounds.boardingWindowStatus === 'OPEN' || bounds.boardingWindowStatus === 'CLOSING_SOON'
+            ? 'OPEN'
+            : targetRun.boarding_status,
+        ]
+      );
+      const createdId = newBookingRes.rows[0].id;
+
+      const seatLabels: string[] = [];
+      for (let i = 0; i < origPassengers.length; i += 1) {
+        const pax = origPassengers[i];
+        const seat = targetSeats[i];
+        seatLabels.push(`${seat.coach_code}-${seat.seat_number}`);
+        await client.query(
+          `INSERT INTO passengers (
+            booking_id, full_name, age, gender, id_type, id_last4,
+            seat_id, coach_code, seat_number, passenger_fare_inr, accessibility_need
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [
+            createdId,
+            pax.full_name,
+            pax.age,
+            pax.gender,
+            pax.id_type,
+            pax.id_last4,
+            seat.id,
+            seat.coach_code,
+            seat.seat_number,
+            perPaxFare,
+            pax.accessibility_need,
+          ]
+        );
+      }
+
+      await reservationRepository.insertBookingSeatSegments(client, {
+        trainRunId: input.targetTrainRunId,
+        bookingId: createdId,
+        seatIds: targetSeatIds,
+        fromSeq: bounds.fromSeq,
+        toSeq: bounds.toSeq,
+      });
+
+      const ticketCode = `TKT-${newBookingRef}`;
+      const issuedAt = new Date().toISOString();
+      const { qrPayload, qrSignature } = createSignedQrTicket({
+        v: 1,
+        ticketCode,
+        bookingRef: newBookingRef,
+        trainNumber: targetSched.train_number,
+        originCode: orig.origin_code,
+        destinationCode: orig.dest_code,
+        travelDate: orig.travel_date,
+        seats: seatLabels,
+        issuedAt,
+      });
+
+      await client.query(
+        `INSERT INTO tickets (booking_id, ticket_code, qr_payload, qr_signature, status, issued_at)
+         VALUES ($1, $2, $3, $4, 'VALID', $5)`,
+        [createdId, ticketCode, qrPayload, qrSignature, issuedAt]
+      );
+
+      await client.query(
+        `INSERT INTO journey_state_history (booking_id, from_state, to_state, reason, triggered_by)
+         VALUES ($1, NULL, 'BOOKED', $2, $3)`,
+        [
+          createdId,
+          `RECOVERY_REBOOKED from ${input.originalBookingId}`,
+          `PASSENGER_RECOVERY:${input.userId}`,
+        ]
+      );
+
+      await client.query(
+        `UPDATE journey_recovery_offers
+         SET status = 'ACCEPTED',
+             confirmed_booking_id = $2,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [input.recoveryOfferId, createdId]
+      );
+      await client.query(
+        `UPDATE journey_recovery_offers
+         SET status = 'SUPERSEDED',
+             updated_at = NOW()
+         WHERE booking_id = $1 AND id != $2 AND status = 'OFFERED'`,
+        [input.originalBookingId, input.recoveryOfferId]
+      );
+
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'BOOKING',
+        aggregateId: createdId,
+        eventType: 'BOOKING_CREATED',
+        targetRooms: [`user:${input.userId}`],
+        payload: {
+          bookingId: createdId,
+          userId: input.userId,
+          trainRunId: input.targetTrainRunId,
+          replacedBookingId: input.originalBookingId,
+        },
+      });
+
+      return createdId;
+    });
+
+    return this.getBookingDetail(newBookingId, input.userId);
   }
 }
 

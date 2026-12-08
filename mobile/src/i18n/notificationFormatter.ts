@@ -26,6 +26,14 @@ export function formatLocalizedNotification(
 ): { title: string; body: string } {
   const meta = (n.metadata || {}) as Record<string, unknown>;
 
+  if (n.templateKey) {
+    const localized = t(`${n.templateKey}.title`, { ...meta, defaultValue: '' });
+    const localizedBody = t(`${n.templateKey}.body`, { ...meta, defaultValue: '' });
+    if (localized && localizedBody) {
+      return { title: localized, body: localizedBody };
+    }
+  }
+
   switch (n.eventType) {
     case 'BOOKING_CONFIRMED': {
       const ref = str(meta.bookingRef) || n.title.split('•')[1]?.trim() || '';

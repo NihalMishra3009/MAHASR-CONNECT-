@@ -1,3 +1,13 @@
+import type {
+  JourneyOrchestrationSnapshot,
+  JourneyRecommendationDto,
+  JourneyRecoveryOfferDto,
+  JourneyShareLinkDto,
+  PassengerCheckpoint,
+  StationNavigationRouteResponse,
+  StationNavEdgeDto,
+  StationNavNodeDto,
+} from '@pravaha/contracts';
 import { API_BASE_URL } from '../config/api';
 import { shouldTriggerUnauthorizedLogout } from './authGuard';
 import {
@@ -169,6 +179,7 @@ class MahsrApiClient {
     preferredLanguage?: LanguageCode;
     notificationPrefs?: Partial<NotificationPrefs>;
     accessibilityPrefs?: Partial<AccessibilityPrefs>;
+    clientUpdatedAt?: string;
   }) {
     return this.request<{ user: UserProfile }>('/api/auth/preferences', {
       method: 'PATCH',
@@ -297,11 +308,146 @@ class MahsrApiClient {
     });
   }
 
-  requestAssistance(bookingId: string, note: string) {
+  requestAssistance(bookingId: string, note: string, idempotencyKey?: string) {
     return this.request<{ booking: BookingDetail }>(`/api/bookings/${bookingId}/assistance`, {
       method: 'POST',
-      body: JSON.stringify({ note }),
+      body: JSON.stringify({ note, ...(idempotencyKey ? { idempotencyKey } : {}) }),
     });
+  }
+
+  // 3A — Dynamic Station Navigation
+  getStationNavigationGraph(stationCode: string) {
+    return this.request<{
+      stationId: number;
+      stationCode: string;
+      stationName: string;
+      isUnderground: boolean;
+      isIllustrativeLayout: boolean;
+      nodes: StationNavNodeDto[];
+      edges: StationNavEdgeDto[];
+    }>(`/api/stations/${stationCode}/navigation/graph`);
+  }
+
+  getStationNavigationRoute(
+    stationCode: string,
+    params: {
+      fromNode?: string;
+      checkpoint?: PassengerCheckpoint;
+      toPlatform?: number;
+      coachCode?: string;
+      stepFree?: boolean;
+      wheelchair?: boolean;
+      bookingId?: string;
+      trainRunId?: number;
+    }
+  ) {
+    const qs = new URLSearchParams();
+    if (params.fromNode) qs.set('fromNode', params.fromNode);
+    if (params.checkpoint) qs.set('checkpoint', params.checkpoint);
+    if (params.toPlatform) qs.set('toPlatform', String(params.toPlatform));
+    if (params.coachCode) qs.set('coachCode', params.coachCode);
+    if (params.stepFree !== undefined) qs.set('stepFree', String(params.stepFree));
+    if (params.wheelchair !== undefined) qs.set('wheelchair', String(params.wheelchair));
+    if (params.bookingId) qs.set('bookingId', params.bookingId);
+    if (params.trainRunId) qs.set('trainRunId', String(params.trainRunId));
+    return this.request<StationNavigationRouteResponse>(
+      `/api/stations/${stationCode}/navigation?${qs.toString()}`
+    );
+  }
+
+  // 3B — Journey Orchestration
+  getBookingOrchestration(bookingId: string) {
+    return this.request<{ orchestration: JourneyOrchestrationSnapshot }>(
+      `/api/bookings/${bookingId}/orchestration`
+    );
+  }
+
+  updateBookingCheckpoint(
+    bookingId: string,
+    checkpoint: Exclude<PassengerCheckpoint, 'NONE'>,
+    idempotencyKey?: string,
+    clientUpdatedAt?: string
+  ) {
+    return this.request<{ orchestration: JourneyOrchestrationSnapshot }>(
+      `/api/bookings/${bookingId}/checkpoint`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          checkpoint,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+          ...(clientUpdatedAt ? { clientUpdatedAt } : {}),
+        }),
+      }
+    );
+  }
+
+  acknowledgeRecommendation(recommendationId: string, idempotencyKey?: string) {
+    return this.request<{ recommendation: JourneyRecommendationDto }>(
+      `/api/orchestration/recommendations/${recommendationId}/acknowledge`,
+      {
+        method: 'POST',
+        body: JSON.stringify(idempotencyKey ? { idempotencyKey } : {}),
+      }
+    );
+  }
+
+  // 3C — Journey Recovery
+  getRecoveryOptions(bookingId: string) {
+    return this.request<{ disruptionsDetected: string[]; offers: JourneyRecoveryOfferDto[] }>(
+      `/api/bookings/${bookingId}/recovery`
+    );
+  }
+
+  acceptRecoveryOffer(offerId: string) {
+    return this.request<{ offer: JourneyRecoveryOfferDto; replacementBooking: BookingDetail }>(
+      `/api/recovery/offers/${offerId}/accept`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }
+    );
+  }
+
+  requestRecoveryAssistance(offerId: string, note?: string) {
+    return this.request<{ offer: JourneyRecoveryOfferDto }>(
+      `/api/recovery/offers/${offerId}/request-assistance`,
+      {
+        method: 'POST',
+        body: JSON.stringify(note ? { note } : {}),
+      }
+    );
+  }
+
+  // 3F — Secure Journey Sharing
+  createShareLink(bookingId: string, expiresInHours = 6, label?: string) {
+    return this.request<{
+      shareLink: JourneyShareLinkDto;
+      shareToken: string;
+      shareUrl: string;
+      isLocalDevUrl?: boolean;
+      urlGuidance?: string;
+    }>(
+      `/api/bookings/${bookingId}/share-links`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ expiresInHours, ...(label ? { label } : {}) }),
+      }
+    );
+  }
+
+  listShareLinks(bookingId: string) {
+    return this.request<{ shareLinks: JourneyShareLinkDto[] }>(
+      `/api/bookings/${bookingId}/share-links`
+    );
+  }
+
+  revokeShareLink(shareLinkId: string) {
+    return this.request<{ shareLink: JourneyShareLinkDto }>(
+      `/api/share-links/${shareLinkId}`,
+      {
+        method: 'DELETE',
+      }
+    );
   }
 
   // Tickets

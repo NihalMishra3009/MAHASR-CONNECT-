@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
+import type { JourneyRecoveryOfferDto } from '@pravaha/contracts';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -32,11 +33,29 @@ type JourneyNav = CompositeNavigationProp<
 export const LiveJourneyScreen: React.FC = () => {
   const { t } = useTranslation();
   const navigation = useNavigation<JourneyNav>();
-  const { activeBooking, simulationBySchedule, refreshSimulation } = useApp();
+  const {
+    activeBooking,
+    simulationBySchedule,
+    isOnline,
+    dataFreshnessLabel,
+    pendingOfflineActionsCount,
+    orchestrationByBooking,
+    recoveryByBooking,
+    refreshSimulation,
+    refreshOrchestration,
+    refreshRecovery,
+    acknowledgeRecommendation,
+    acceptRecoveryOffer,
+    requestRecoveryAssistance,
+  } = useApp();
+
+  const [recoveryBusyId, setRecoveryBusyId] = useState<string | null>(null);
 
   const sim = activeBooking
     ? simulationBySchedule[activeBooking.scheduleId] ?? activeBooking.simulation
     : null;
+  const orch = activeBooking ? orchestrationByBooking[activeBooking.id] : undefined;
+  const offers = activeBooking ? recoveryByBooking[activeBooking.id] ?? [] : [];
 
   const progressAnim = useSharedValue(sim?.progressRatio ?? 0);
 
@@ -54,7 +73,186 @@ export const LiveJourneyScreen: React.FC = () => {
   useEffect(() => {
     if (!activeBooking) return;
     void refreshSimulation(activeBooking.scheduleId);
-  }, [activeBooking?.scheduleId, refreshSimulation]);
+    void refreshOrchestration(activeBooking.id);
+    void refreshRecovery(activeBooking.id);
+  }, [activeBooking?.id, activeBooking?.scheduleId, refreshOrchestration, refreshRecovery, refreshSimulation]);
+
+  const handleAcceptRecovery = (offer: JourneyRecoveryOfferDto) => {
+    Alert.alert(
+      'Confirm Alternate Train Switch',
+      `Switch booking to Train #${offer.candidateTrainNumber} (${offer.candidateDepartureIst} IST)? Your current booking will only change after you confirm.`,
+      [
+        { text: 'Keep Current Booking', style: 'cancel' },
+        {
+          text: 'Confirm Switch',
+          onPress: () => {
+            setRecoveryBusyId(offer.id);
+            void acceptRecoveryOffer(offer.id)
+              .then((nextB) => {
+                if (nextB) {
+                  Alert.alert('Rebooked Successfully', `New Ref: ${nextB.bookingRef} • Platform ${nextB.assignedPlatform}`);
+                }
+              })
+              .catch((e) => Alert.alert('Recovery Failed', (e as Error).message))
+              .finally(() => setRecoveryBusyId(null));
+          },
+        },
+      ]
+    );
+  };
+
+  const handleRequestAssist = async (offer: JourneyRecoveryOfferDto) => {
+    if (!activeBooking) return;
+    setRecoveryBusyId(offer.id);
+    try {
+      await requestRecoveryAssistance(offer.id, activeBooking.id);
+      Alert.alert('Assistance Requested', 'Station staff and operations control have been notified.');
+    } catch (e) {
+      Alert.alert('Request Failed', (e as Error).message);
+    } finally {
+      setRecoveryBusyId(null);
+    }
+  };
+
+  const readinessColors = (cat?: string) => {
+    if (cat === 'CRITICAL') return { c: COLORS.error, bg: COLORS.errorMuted };
+    if (cat === 'AT_RISK' || cat === 'ATTENTION_REQUIRED') {
+      return { c: COLORS.warning, bg: COLORS.warningMuted };
+    }
+    return { c: COLORS.accent, bg: COLORS.accentMuted };
+  };
+
+  const renderIntelligenceCards = () => {
+    if (!activeBooking) return null;
+    const activeOffers = offers.filter((o) => o.status === 'OFFERED' || o.status === 'ASSISTANCE_REQUESTED');
+    const rc = readinessColors(orch?.readiness.category);
+
+    return (
+      <>
+        {!isOnline || pendingOfflineActionsCount > 0 ? (
+          <AppCard>
+            <Text style={styles.simSub}>
+              {dataFreshnessLabel}
+              {pendingOfflineActionsCount > 0
+                ? ` • ${pendingOfflineActionsCount} offline action(s) queued`
+                : ''}
+            </Text>
+          </AppCard>
+        ) : null}
+
+        {orch ? (
+          <AppCard highlighted>
+            <View style={styles.telemetryTop}>
+              <Text style={styles.simTitle}>Journey Intelligence</Text>
+              <StatusBadge
+                label={orch.readiness.category.replace(/_/g, ' ')}
+                color={rc.c}
+                backgroundColor={rc.bg}
+              />
+            </View>
+            <Text style={[styles.simSub, { marginTop: 4 }]}>{orch.readiness.summary}</Text>
+
+            {orch.primaryRecommendation ? (
+              <View style={[styles.metricBox, { width: '100%', marginTop: SPACING.md }]}>
+                <Text style={styles.metricLabel}>
+                  NEXT BEST ACTION • {orch.primaryRecommendation.priority}
+                </Text>
+                <Text style={styles.metricVal}>{orch.primaryRecommendation.title}</Text>
+                <Text style={styles.simSub}>{orch.primaryRecommendation.description}</Text>
+                <Text style={[styles.metricLabel, { marginTop: 4 }]}>
+                  Why: {orch.primaryRecommendation.reason}
+                </Text>
+                <View style={[styles.btnRow, { marginTop: SPACING.sm }]}>
+                  <AppButton
+                    title="Open Route"
+                    compact
+                    style={styles.flex}
+                    onPress={() =>
+                      navigation.navigate('MainTabs', {
+                        screen: 'StationTab',
+                        params: {
+                          stationCode:
+                            orch.primaryRecommendation?.recommendedDestination.stationCode ||
+                            activeBooking.origin.code,
+                        },
+                      })
+                    }
+                  />
+                  <AppButton
+                    title="Acknowledge"
+                    variant="secondary"
+                    compact
+                    style={styles.flex}
+                    onPress={() =>
+                      void acknowledgeRecommendation(
+                        orch.primaryRecommendation!.id,
+                        activeBooking.id
+                      )
+                    }
+                  />
+                </View>
+              </View>
+            ) : null}
+          </AppCard>
+        ) : null}
+
+        {activeOffers.length > 0 ? (
+          <AppCard style={{ borderColor: COLORS.warning }}>
+            <Text style={[styles.simTitle, { color: COLORS.warning }]}>
+              Journey Recovery Options ({activeOffers.length})
+            </Text>
+            <Text style={[styles.simSub, { marginBottom: SPACING.sm }]}>
+              Your reservation never changes without your explicit confirmation.
+            </Text>
+            {activeOffers.slice(0, 3).map((offer) => (
+              <View
+                key={offer.id}
+                style={[styles.metricBox, { width: '100%', marginBottom: SPACING.sm }]}
+              >
+                <View style={styles.telemetryTop}>
+                  <Text style={styles.metricLabel}>
+                    {offer.disruptionType.replace(/_/g, ' ')} • SCORE {Math.round(offer.rankScore)}
+                  </Text>
+                  <StatusBadge
+                    label={
+                      offer.status === 'ASSISTANCE_REQUESTED'
+                        ? 'ASSISTANCE SENT'
+                        : offer.isSelfServiceConfirmable
+                          ? 'SELF-SERVICE'
+                          : 'OPERATOR ASSIST'
+                    }
+                    color={offer.isSelfServiceConfirmable ? COLORS.accent : COLORS.warning}
+                    backgroundColor={
+                      offer.isSelfServiceConfirmable ? COLORS.accentMuted : COLORS.warningMuted
+                    }
+                  />
+                </View>
+                <Text style={styles.metricVal}>{offer.title}</Text>
+                <Text style={styles.simSub}>{offer.description}</Text>
+
+                {offer.isSelfServiceConfirmable && offer.status === 'OFFERED' ? (
+                  <AppButton
+                    title={`Confirm Switch to #${offer.candidateTrainNumber} (${offer.fareDeltaInr >= 0 ? `+₹${offer.fareDeltaInr}` : `-₹${Math.abs(offer.fareDeltaInr)}`})`}
+                    compact
+                    loading={recoveryBusyId === offer.id}
+                    onPress={() => handleAcceptRecovery(offer)}
+                  />
+                ) : offer.requiresOperatorAssistance && offer.status === 'OFFERED' ? (
+                  <AppButton
+                    title="Request Station Assistance"
+                    variant="secondary"
+                    compact
+                    loading={recoveryBusyId === offer.id}
+                    onPress={() => void handleRequestAssist(offer)}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </AppCard>
+        ) : null}
+      </>
+    );
+  };
 
   if (!activeBooking) {
     return (
@@ -116,6 +314,7 @@ export const LiveJourneyScreen: React.FC = () => {
             icon={<Ionicons name="enter-outline" size={18} color={COLORS.accent} />}
           />
         </AppCard>
+        {renderIntelligenceCards()}
       </ScreenContainer>
     );
   }
@@ -236,6 +435,7 @@ export const LiveJourneyScreen: React.FC = () => {
           })}
         </View>
       </AppCard>
+      {renderIntelligenceCards()}
     </ScreenContainer>
   );
 };

@@ -13,9 +13,24 @@ import operationsRoutes from './modules/railway-operations/operations.routes';
 import { simulatorRouter } from './modules/virtual-railway-engine';
 import { stationsRouter, trainsRouter } from './modules/corridor-catalog';
 import { bookingsRouter, ticketsRouter } from './modules/reservation-ticketing';
+import {
+  ensureJourneyOrchestrationConsumersRegistered,
+  journeyOrchestrationRouter,
+} from './modules/journey-orchestration';
+import {
+  ensureJourneyRecoveryConsumersRegistered,
+  journeyRecoveryRouter,
+} from './modules/journey-recovery';
+import { journeySharingRouter } from './modules/journey-sharing';
+import {
+  stationNavigationOpsRouter,
+  stationNavigationPublicRouter,
+} from './modules/station-navigation';
 
 export function createApp() {
   ensureJourneyLifecycleConsumersRegistered();
+  ensureJourneyOrchestrationConsumersRegistered();
+  ensureJourneyRecoveryConsumersRegistered();
   const app = express();
 
   app.use(helmet());
@@ -48,12 +63,17 @@ export function createApp() {
   app.use('/api/docs', docsRoutes);
   app.use('/api/auth', authRouter);
   app.use('/api/stations', stationsRouter);
+  app.use('/api/stations', stationNavigationPublicRouter);
   app.use('/api/trains', trainsRouter);
   app.use('/api/bookings', bookingsRouter);
+  app.use('/api', journeyOrchestrationRouter);
+  app.use('/api', journeyRecoveryRouter);
+  app.use('/api', journeySharingRouter);
   app.use('/api/tickets', ticketsRouter);
   app.use('/api/notifications', notificationsRouter);
   app.use('/api/realtime', realtimeRoutes);
   app.use('/api/operations', operationsRoutes);
+  app.use('/api/operations', stationNavigationOpsRouter);
   app.use('/api/simulator', simulatorRouter);
 
   app.use((_req, res) => {

@@ -43,6 +43,8 @@ export const NotificationCentreScreen: React.FC = () => {
     language,
     notifications,
     unreadCount,
+    isOnline,
+    dataFreshnessLabel,
     markNotificationRead,
     markAllNotificationsRead,
   } = useApp();
@@ -67,6 +69,14 @@ export const NotificationCentreScreen: React.FC = () => {
         ) : null
       }
     >
+      {!isOnline ? (
+        <AppCard>
+          <Text style={styles.timestamp}>
+            {dataFreshnessLabel} • Read status changes queue offline safely
+          </Text>
+        </AppCard>
+      ) : null}
+
       {notifications.length === 0 ? (
         <AppCard style={styles.emptyCard}>
           <Ionicons name="notifications-off-outline" size={38} color={COLORS.textMuted} />
@@ -84,19 +94,52 @@ export const NotificationCentreScreen: React.FC = () => {
             return (
               <AppCard
                 key={n.id}
-                highlighted={!n.isRead}
+                highlighted={!n.isRead && !n.isStale}
                 onPress={() => {
                   void markNotificationRead(n.id);
+                  const actionType = n.action?.type;
+                  const stationParam =
+                    typeof n.action?.params?.stationCode === 'string'
+                      ? n.action.params.stationCode
+                      : undefined;
+                  const targetBookingId =
+                    (typeof n.action?.params?.bookingId === 'string'
+                      ? n.action.params.bookingId
+                      : n.bookingId) ?? undefined;
+
+                  if (actionType === 'OPEN_STATION_NAV') {
+                    navigation.navigate('MainTabs', {
+                      screen: 'StationTab',
+                      params: stationParam ? { stationCode: stationParam } : undefined,
+                    });
+                    return;
+                  }
+                  if (actionType === 'OPEN_RECOVERY_OFFER' || actionType === 'OPEN_LIVE_JOURNEY') {
+                    navigation.navigate('MainTabs', { screen: 'JourneyTab' });
+                    return;
+                  }
+                  if (actionType === 'OPEN_PLATFORM_BOARDING' && targetBookingId) {
+                    navigation.navigate('PlatformBoarding', { bookingId: targetBookingId });
+                    return;
+                  }
+                  if (actionType === 'OPEN_TICKET_QR' && targetBookingId) {
+                    navigation.navigate('QrTicket', { bookingId: targetBookingId });
+                    return;
+                  }
+
                   if (n.bookingId) {
                     if (
                       n.eventType === 'PASSENGER_BOARDED' ||
                       n.eventType === 'DESTINATION_APPROACHING' ||
-                      n.eventType === 'JOURNEY_COMPLETED'
+                      n.eventType === 'JOURNEY_COMPLETED' ||
+                      n.eventType === 'TRAIN_CANCELLED' ||
+                      n.eventType === 'RECOVERY_OFFERED'
                     ) {
                       navigation.navigate('MainTabs', { screen: 'JourneyTab' });
                     } else if (
                       n.eventType === 'BOARDING_STARTED' ||
-                      n.eventType === 'PLATFORM_CHANGED'
+                      n.eventType === 'PLATFORM_CHANGED' ||
+                      n.eventType === 'BOARDING_CLOSING_SOON'
                     ) {
                       navigation.navigate('PlatformBoarding', { bookingId: n.bookingId });
                     } else {
@@ -105,7 +148,7 @@ export const NotificationCentreScreen: React.FC = () => {
                   }
                 }}
               >
-                <View style={styles.row}>
+                <View style={[styles.row, n.isStale && { opacity: 0.55 }]}>
                   <View style={[styles.iconCircle, { backgroundColor: `${icon.color}22` }]}>
                     <Ionicons name={icon.name} size={20} color={icon.color} />
                   </View>
@@ -114,7 +157,24 @@ export const NotificationCentreScreen: React.FC = () => {
                       <Text style={styles.title} numberOfLines={1}>
                         {formatted.title}
                       </Text>
-                      {!n.isRead ? <View style={styles.unreadDot} /> : null}
+                      {n.priority === 'CRITICAL' || n.priority === 'HIGH' ? (
+                        <Text
+                          style={[
+                            styles.timestamp,
+                            {
+                              color:
+                                n.priority === 'CRITICAL' ? COLORS.error : COLORS.warning,
+                              fontWeight: '700',
+                            },
+                          ]}
+                        >
+                          {n.priority}
+                        </Text>
+                      ) : null}
+                      {n.isStale ? (
+                        <Text style={styles.timestamp}>STALE</Text>
+                      ) : null}
+                      {!n.isRead && !n.isStale ? <View style={styles.unreadDot} /> : null}
                     </View>
                     <Text style={styles.message}>{formatted.body}</Text>
                     <Text style={styles.timestamp}>
@@ -123,6 +183,7 @@ export const NotificationCentreScreen: React.FC = () => {
                         minute: '2-digit',
                       })}{' '}
                       • {localizedEvent}
+                      {n.action && n.action.type !== 'NONE' ? ' • Tap to open' : ''}
                     </Text>
                   </View>
                 </View>

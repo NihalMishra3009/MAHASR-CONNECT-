@@ -78,9 +78,35 @@ export function ensureJourneyLifecycleConsumersRegistered(): void {
               userId: b.user_id,
               bookingId: b.id,
               trainId,
-              eventType: 'BOARDING_STARTED',
-              title: `Boarding Open • Train ${trainNumber}`,
-              body: `Platform ${b.assigned_platform} (${b.boarding_gate}) is now open for boarding. Keep your QR ticket ready.`,
+              trainRunId,
+              eventType: windowStatus === 'CLOSING_SOON' ? 'BOARDING_CLOSING_SOON' : 'BOARDING_STARTED',
+              priority: windowStatus === 'CLOSING_SOON' ? 'CRITICAL' : 'NORMAL',
+              title:
+                windowStatus === 'CLOSING_SOON'
+                  ? `Boarding Closing Soon • Train ${trainNumber}`
+                  : `Boarding Open • Train ${trainNumber}`,
+              body:
+                windowStatus === 'CLOSING_SOON'
+                  ? `Gate ${b.boarding_gate} (Platform ${b.assigned_platform}) closes shortly. Proceed immediately.`
+                  : `Platform ${b.assigned_platform} (${b.boarding_gate}) is now open for boarding. Keep your QR ticket ready.`,
+              templateKey:
+                windowStatus === 'CLOSING_SOON'
+                  ? 'notif.boarding_closing_soon'
+                  : 'notif.boarding_started',
+              action: {
+                type: windowStatus === 'CLOSING_SOON' ? 'OPEN_STATION_NAV' : 'OPEN_TICKET_QR',
+                labelKey:
+                  windowStatus === 'CLOSING_SOON' ? 'action.navigate_to_gate' : 'action.open_qr_ticket',
+                params: {
+                  bookingId: b.id,
+                  stationCode,
+                  platform: b.assigned_platform,
+                },
+              },
+              supersedeEventTypes:
+                windowStatus === 'CLOSING_SOON'
+                  ? ['DEPARTURE_REMINDER', 'BOARDING_STARTED']
+                  : ['DEPARTURE_REMINDER'],
               metadata: {
                 scheduleId,
                 trainRunId,
@@ -90,7 +116,7 @@ export function ensureJourneyLifecycleConsumersRegistered(): void {
                 platform: b.assigned_platform,
                 gate: b.boarding_gate,
               },
-              dedupeKey: `BOARDING_STARTED:${trainRunId}:${resetEpoch}:${b.id}`,
+              dedupeKey: `${windowStatus === 'CLOSING_SOON' ? 'BOARDING_CLOSING' : 'BOARDING_STARTED'}:${trainRunId}:${resetEpoch}:${b.id}`,
             },
             client
           );
@@ -152,9 +178,22 @@ export function ensureJourneyLifecycleConsumersRegistered(): void {
               userId: b.user_id,
               bookingId: b.id,
               trainId,
+              trainRunId,
               eventType: 'PLATFORM_CHANGED',
+              priority: 'HIGH',
               title: `Platform Changed → Platform ${newPlatform}`,
               body: `Train ${trainNumber} now departs from Platform ${newPlatform} (Gate ${resolvedGate}). Station navigation has been updated.`,
+              templateKey: 'notif.platform_changed',
+              action: {
+                type: 'OPEN_STATION_NAV',
+                labelKey: 'action.view_updated_route',
+                params: {
+                  bookingId: b.id,
+                  stationCode: stationCode ?? '',
+                  platform: newPlatform,
+                },
+              },
+              supersedeEventTypes: ['PLATFORM_CHANGED', 'DEPARTURE_REMINDER'],
               metadata: {
                 scheduleId,
                 trainRunId,
@@ -209,9 +248,20 @@ export function ensureJourneyLifecycleConsumersRegistered(): void {
               userId: b.user_id,
               bookingId: b.id,
               trainId,
+              trainRunId,
               eventType: 'TRAIN_DELAYED',
+              priority: delayMinutes >= 30 ? 'CRITICAL' : 'HIGH',
               title: `Schedule Update • +${delayMinutes} min Delay`,
               body: `Train ${trainNumber} (${trainName}) is running ${delayMinutes} min behind schedule. Reason: ${reason}.`,
+              templateKey: 'notif.train_delayed',
+              action: {
+                type: delayMinutes >= 20 ? 'OPEN_RECOVERY_OFFER' : 'OPEN_LIVE_JOURNEY',
+                labelKey: delayMinutes >= 20 ? 'action.view_recovery' : 'action.view_live_journey',
+                params: {
+                  bookingId: b.id,
+                  delayMinutes,
+                },
+              },
               metadata: {
                 scheduleId,
                 trainRunId,
@@ -263,9 +313,21 @@ export function ensureJourneyLifecycleConsumersRegistered(): void {
               userId: b.user_id,
               bookingId: b.id,
               trainId,
+              trainRunId,
               eventType: 'DESTINATION_APPROACHING',
+              priority: 'HIGH',
               title: `Approaching ${stationName}`,
               body: `Train ${trainNumber} will arrive at ${stationName} in ~${Math.max(1, Math.round(etaMin))} min. Please prepare your belongings.`,
+              templateKey: 'notif.destination_approaching',
+              action: {
+                type: 'OPEN_STATION_NAV',
+                labelKey: 'action.prepare_disembark',
+                params: {
+                  bookingId: b.id,
+                  stationCode,
+                },
+              },
+              supersedeEventTypes: ['BOARDING_STARTED', 'BOARDING_CLOSING_SOON', 'DEPARTURE_REMINDER'],
               metadata: {
                 scheduleId,
                 trainRunId,
@@ -335,9 +397,27 @@ export function ensureJourneyLifecycleConsumersRegistered(): void {
               userId: b.user_id,
               bookingId: b.id,
               trainId,
+              trainRunId,
               eventType: 'JOURNEY_COMPLETED',
+              priority: 'NORMAL',
               title: `Arrived at ${stationName}`,
               body: `Thank you for riding PRAVAHA on Train ${trainNumber}. Your journey to ${stationName} is now complete.`,
+              templateKey: 'notif.journey_completed',
+              action: {
+                type: 'OPEN_LIVE_JOURNEY',
+                labelKey: 'action.view_summary',
+                params: {
+                  bookingId: b.id,
+                },
+              },
+              supersedeEventTypes: [
+                'DEPARTURE_REMINDER',
+                'BOARDING_STARTED',
+                'BOARDING_CLOSING_SOON',
+                'PLATFORM_CHANGED',
+                'NAVIGATION_REROUTED',
+                'DESTINATION_APPROACHING',
+              ],
               metadata: {
                 scheduleId,
                 trainRunId,

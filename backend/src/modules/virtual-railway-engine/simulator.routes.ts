@@ -3,6 +3,7 @@ import {
   simulationClockResetSchema,
   simulationClockStartSchema,
   simulatorAdvanceSchema,
+  simulatorCancelRunSchema,
   simulatorDelaySchema,
   simulatorPlatformChangeSchema,
   simulatorRunScopeSchema,
@@ -314,6 +315,32 @@ router.post(
         runMode: body.runMode,
         trainRunId: body.trainRunId,
       });
+      res.json({ simulation });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:scheduleId/cancel',
+  requireAuth,
+  requireOperations,
+  requireIntParam('scheduleId'),
+  async (req, res, next) => {
+    try {
+      const scheduleId = parseInt(String(req.params.scheduleId), 10);
+      const body = simulatorCancelRunSchema.parse(req.body ?? {});
+      const simulation = await trainSimulator.cancelRun(
+        scheduleId,
+        body.reason,
+        `OPERATOR:${req.user!.userId}`,
+        {
+          runDate: body.runDate,
+          runMode: body.runMode,
+          trainRunId: body.trainRunId,
+        }
+      );
       res.json({ simulation });
     } catch (err) {
       next(err);

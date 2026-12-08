@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import type { JourneyShareLinkDto } from '@pravaha/contracts';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Share, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { QrCodeMatrix } from '../components/QrCodeMatrix';
@@ -25,13 +26,23 @@ export const QrTicketScreen: React.FC = () => {
   const route = useRoute<QrRoute>();
   const navigation = useNavigation<QrNav>();
   const { bookingId } = route.params;
-  const { bookings } = useApp();
+  const {
+    bookings,
+    isOnline,
+    dataFreshnessLabel,
+    createShareLink,
+    listShareLinks,
+    revokeShareLink,
+  } = useApp();
 
   const [booking, setBooking] = useState<BookingDetail | null>(
     () => bookings.find((b) => b.id === bookingId) ?? null
   );
   const [loading, setLoading] = useState(!booking);
   const [validating, setValidating] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [shareLinks, setShareLinks] = useState<JourneyShareLinkDto[]>([]);
+  const [shareNote, setShareNote] = useState<string | null>(null);
   const [validationResult, setValidationResult] = useState<{
     valid: boolean;
     message: string;
@@ -49,10 +60,23 @@ export const QrTicketScreen: React.FC = () => {
         // Keep context cached booking if network request fails
       })
       .finally(() => setLoading(false));
-  }, [bookingId, bookings]);
+
+    listShareLinks(bookingId)
+      .then(setShareLinks)
+      .catch(() => {
+        // Offline or cancelled
+      });
+  }, [bookingId, bookings, listShareLinks]);
 
   const handleVerifyQr = async () => {
     if (!booking?.ticket?.qrPayload) return;
+    if (!isOnline) {
+      setValidationResult({
+        valid: false,
+        message: 'Authoritative gate verification requires live connectivity. Cached QR remains valid for visual station display.',
+      });
+      return;
+    }
     setValidating(true);
     try {
       const res = await apiClient.validateQrTicket(booking.ticket.qrPayload);
@@ -95,12 +119,50 @@ export const QrTicketScreen: React.FC = () => {
     booking.destination.name
   );
 
+  const handleCreateShareLink = async () => {
+    if (!booking) return;
+    setSharing(true);
+    try {
+      const created = await createShareLink(booking.id, 6, 'Family Live Track');
+      setShareLinks((prev) => [created.shareLink, ...prev]);
+      setShareNote(
+        created.urlGuidance ||
+          (created.isLocalDevUrl
+            ? 'Local dev URL generated. Forward port 5173 over USB (`adb reverse tcp:5173 tcp:5173`) or set PUBLIC_WEB_URL.'
+            : null)
+      );
+      await Share.share({
+        message: `Track my PRAVAHA Bullet Train #${booking.trainNumber} (${booking.origin.code} -> ${booking.destination.code}): ${created.shareUrl}`,
+      });
+    } catch (e) {
+      Alert.alert('Share Link Error', (e as Error).message);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const handleRevokeShare = async (shareId: string) => {
+    try {
+      await revokeShareLink(shareId);
+      setShareLinks((prev) => prev.map((s) => (s.id === shareId ? { ...s, isActive: false } : s)));
+    } catch (e) {
+      Alert.alert('Revoke Failed', (e as Error).message);
+    }
+  };
+
   return (
     <ScreenContainer
       title={t('qrTicket.title')}
       subtitle={t('bookingConfirm.refLabel', { ref: booking.bookingRef })}
       onBack={() => navigation.goBack()}
     >
+      {!isOnline ? (
+        <AppCard>
+          <Text style={styles.payloadHint}>
+            {dataFreshnessLabel} • Offline signed QR available for display; station gate scan verifies online.
+          </Text>
+        </AppCard>
+      ) : null}
       <AppCard elevated highlighted style={styles.ticketCard}>
         <View style={styles.topRow}>
           <View style={{ flex: 1, paddingRight: SPACING.sm }}>
@@ -228,6 +290,36 @@ export const QrTicketScreen: React.FC = () => {
           icon={<Ionicons name="enter-outline" size={18} color={COLORS.bg} />}
         />
       )}
+
+      {booking.journeyState !== 'CANCELLED' && booking.journeyState !== 'COMPLETED' ? (
+        <AppCard>
+          <Text style={styles.trainHeader}>Share Live Journey Status</Text>
+          <Text style={styles.payloadHint}>
+            Expiring read-only link for family (train & ETA only; excludes ticket QR, ref & contact info).
+          </Text>
+          <AppButton
+            title="Create & Share Live Link (6h)"
+            variant="secondary"
+            loading={sharing}
+            onPress={() => void handleCreateShareLink()}
+            icon={<Ionicons name="share-social-outline" size={18} color={COLORS.accent} />}
+          />
+          {shareNote ? <Text style={styles.payloadHint}>{shareNote}</Text> : null}
+          {shareLinks.filter((l) => l.isActive).map((l) => (
+            <View key={l.id} style={styles.paxRow}>
+              <Text style={styles.paxName}>
+                Active until {new Date(l.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </Text>
+              <Text
+                onPress={() => void handleRevokeShare(l.id)}
+                style={[styles.paxSeat, { color: COLORS.error }]}
+              >
+                Revoke
+              </Text>
+            </View>
+          ))}
+        </AppCard>
+      ) : null}
     </ScreenContainer>
   );
 };

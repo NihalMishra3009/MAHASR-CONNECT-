@@ -15,6 +15,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { OperationsReportsPage } from './pages/OperationsReportsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PlatformsPage } from './pages/PlatformsPage';
+import { PublicTrackPage } from './pages/PublicTrackPage';
 import { QrScannerPage } from './pages/QrScannerPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SimulatorPage } from './pages/SimulatorPage';
@@ -92,7 +93,10 @@ export const App: React.FC = () => {
     <QueryClientProvider client={queryClient}>
       <OperationsProvider>
         <BrowserRouter>
-          <AppRoutes />
+          <Routes>
+            <Route path="/track/:token" element={<PublicTrackPage />} />
+            <Route path="*" element={<AppRoutes />} />
+          </Routes>
         </BrowserRouter>
       </OperationsProvider>
     </QueryClientProvider>

@@ -498,6 +498,17 @@ describe('Phase 2 — Core Railway Infrastructure, Concurrency & Virtual Engine 
       .find((c: { coachClass: string }) => c.coachClass === 'STANDARD')
       .seats.filter((s: { status: string }) => s.status === 'AVAILABLE');
 
+    await Promise.all([
+      request(app)
+        .post(`/api/simulator/${schedule89101Id}/reset`)
+        .set('Authorization', `Bearer ${opsToken}`)
+        .send({ runDate: dateA, runMode: 'LIVE' }),
+      request(app)
+        .post(`/api/simulator/${schedule89101Id}/reset`)
+        .set('Authorization', `Bearer ${opsToken}`)
+        .send({ runDate: dateB, runMode: 'LIVE' }),
+    ]);
+
     // Pax 1: MUM -> SRT on dateA
     const bookMumSrt = await request(app)
       .post('/api/bookings')

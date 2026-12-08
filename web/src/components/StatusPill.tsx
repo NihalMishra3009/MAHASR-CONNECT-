@@ -36,6 +36,7 @@ const TONE_MAP: Record<StatusTone, { color: string; bg: string; border: string }
 };
 
 export function toneFromSim(phase: string, delayMinutes = 0, boardingStatus = 'NOT_STARTED'): StatusTone {
+  if (phase === 'CANCELLED') return 'cancelled';
   if (delayMinutes > 0) return 'delayed';
   if (boardingStatus === 'OPEN' || phase === 'BOARDING') return 'boarding';
   if (phase === 'ARRIVED') return 'completed';

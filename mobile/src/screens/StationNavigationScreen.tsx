@@ -1,7 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
+import type {
+  PassengerCheckpoint,
+  StationNavigationRouteResponse,
+} from '@pravaha/contracts';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
@@ -11,50 +15,76 @@ import { ScreenContainer } from '../components/ScreenContainer';
 import { StationPickerModal } from '../components/StationPickerModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { getStationLocalizedName } from '../constants/stations';
-import { useApp } from '../context/AppContext';
+import { offlineStore, useApp } from '../context/AppContext';
 import {
   getLocalizedFacilityZone,
   getLocalizedStationContent,
 } from '../i18n/stationContent';
 import { MainTabParamList } from '../navigation/types';
 import { apiClient } from '../services/apiClient';
+import { computeOfflineStationRoute } from '../services/offlineStationRouter';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { Station } from '../types/models';
 
-type NavStepKey = 'ENTRY' | 'SECURITY' | 'CONCOURSE' | 'PLATFORM' | 'COACH' | 'SEAT';
-
-const NAV_STEP_COORDS: Array<{
-  key: NavStepKey;
-  coord: { x: number; y: number };
-}> = [
-  { key: 'ENTRY', coord: { x: 40, y: 150 } },
-  { key: 'SECURITY', coord: { x: 105, y: 150 } },
-  { key: 'CONCOURSE', coord: { x: 175, y: 110 } },
-  { key: 'PLATFORM', coord: { x: 245, y: 65 } },
-  { key: 'COACH', coord: { x: 290, y: 65 } },
-  { key: 'SEAT', coord: { x: 325, y: 65 } },
+const CHECKPOINT_CHOICES: Array<{ key: Exclude<PassengerCheckpoint, 'NONE'>; label: string }> = [
+  { key: 'AT_ENTRANCE', label: 'Entrance' },
+  { key: 'PASSED_SECURITY', label: 'Security' },
+  { key: 'TICKET_VERIFIED', label: 'QR Check' },
+  { key: 'AT_WAITING_AREA', label: 'Lounge' },
+  { key: 'AT_BOARDING_GATE', label: 'Gate' },
+  { key: 'ON_PLATFORM', label: 'Platform' },
+  { key: 'AT_COACH', label: 'Coach' },
 ];
 
 export const StationNavigationScreen: React.FC = () => {
   const { t } = useTranslation();
   const route = useRoute<RouteProp<MainTabParamList, 'StationTab'>>();
-  const { stations, activeBooking, user, language, updatePreferences, refreshBookings } = useApp();
+  const {
+    stations,
+    activeBooking,
+    user,
+    language,
+    isOnline,
+    dataFreshnessLabel,
+    orchestrationByBooking,
+    updatePreferences,
+    updateCheckpoint,
+    refreshBookings,
+  } = useApp();
 
   const initialCode = route.params?.stationCode || activeBooking?.origin.code || 'MUM';
   const [stationCode, setStationCode] = useState(initialCode);
   const [stationDetail, setStationDetail] = useState<Station | null>(null);
   const [pickerVisible, setPickerVisible] = useState(false);
+  const [navRoute, setNavRoute] = useState<StationNavigationRouteResponse | null>(null);
+  const [usingCachedNav, setUsingCachedNav] = useState(false);
+  const [selectedCheckpoint, setSelectedCheckpoint] =
+    useState<Exclude<PassengerCheckpoint, 'NONE'>>('AT_ENTRANCE');
   const [stepIdx, setStepIdx] = useState(0);
   const [stepFreeOnly, setStepFreeOnly] = useState(
-    user?.accessibilityPrefs.stepFreeRouteOnly ?? false
+    Boolean(user?.accessibilityPrefs.stepFreeRouteOnly || user?.accessibilityPrefs.wheelchairAssistance)
   );
   const [assisting, setAssisting] = useState(false);
+
+  const isBookingOrigin = Boolean(activeBooking && activeBooking.origin.code === stationCode);
+  const activeOrch = activeBooking ? orchestrationByBooking[activeBooking.id] : undefined;
 
   useEffect(() => {
     if (route.params?.stationCode) {
       setStationCode(route.params.stationCode);
     }
   }, [route.params?.stationCode]);
+
+  useEffect(() => {
+    if (
+      isBookingOrigin &&
+      activeOrch?.currentCheckpoint &&
+      activeOrch.currentCheckpoint !== 'NONE' &&
+      activeOrch.currentCheckpoint !== 'BOARDED'
+    ) {
+      setSelectedCheckpoint(activeOrch.currentCheckpoint);
+    }
+  }, [isBookingOrigin, activeOrch?.currentCheckpoint]);
 
   useEffect(() => {
     apiClient
@@ -71,38 +101,90 @@ export const StationNavigationScreen: React.FC = () => {
     () => getLocalizedStationContent(station, language),
     [station, language]
   );
-  const currentStep = NAV_STEP_COORDS[stepIdx];
-  const targetPlatform = activeBooking?.assignedPlatform ?? 1;
-  const targetGate = activeBooking?.boardingGate ?? `${station.defaultBoardingGatePrefix}-1`;
-  const firstPax = activeBooking?.passengers[0];
 
-  const dynamicInstruction = useMemo(() => {
-    if (currentStep.key === 'PLATFORM') {
-      return t('stationNav.dynamicPlatform', {
-        platform: targetPlatform,
-        gate: targetGate,
+  const firstPax = isBookingOrigin ? activeBooking?.passengers[0] : undefined;
+  const fallbackPlatform = isBookingOrigin ? activeBooking?.assignedPlatform ?? 1 : 1;
+
+  const loadRoute = useCallback(async () => {
+    const wheelchair = Boolean(user?.accessibilityPrefs.wheelchairAssistance);
+    try {
+      const res = await apiClient.getStationNavigationRoute(stationCode, {
+        checkpoint: selectedCheckpoint,
+        toPlatform: fallbackPlatform,
+        coachCode: firstPax?.coachCode,
+        stepFree: stepFreeOnly,
+        wheelchair,
+        bookingId: isBookingOrigin ? activeBooking?.id : undefined,
       });
+      setNavRoute(res);
+      setUsingCachedNav(false);
+      setStepIdx(0);
+      await offlineStore.saveStationGraph({
+        stationCode: res.stationCode,
+        stationName: res.stationName,
+        isUnderground: res.isUnderground,
+        isIllustrativeLayout: res.isIllustrativeLayout,
+        nodes: res.nodes,
+        edges: res.edges,
+        cachedAt: res.calculatedAt,
+      });
+      if (user?.id) {
+        await offlineStore.saveLastNavigationRoute(user.id, stationCode, res);
+      }
+    } catch {
+      const cachedGraph = await offlineStore.loadStationGraph(stationCode);
+      if (cachedGraph) {
+        const offlineRoute = computeOfflineStationRoute(cachedGraph, {
+          checkpoint: selectedCheckpoint,
+          toPlatform: fallbackPlatform,
+          coachCode: firstPax?.coachCode,
+          stepFree: stepFreeOnly,
+          wheelchair,
+        });
+        setNavRoute(offlineRoute);
+        setUsingCachedNav(true);
+        setStepIdx(0);
+      } else if (user?.id) {
+        const prevRoute = await offlineStore.loadLastNavigationRoute(user.id, stationCode);
+        if (prevRoute) {
+          setNavRoute(prevRoute);
+          setUsingCachedNav(true);
+          setStepIdx(0);
+        }
+      }
     }
-    if (currentStep.key === 'COACH') {
-      return firstPax
-        ? t('stationNav.dynamicCoachWithPax', {
-            coach: firstPax.coachCode,
-            platform: targetPlatform,
-          })
-        : t('stationNav.dynamicCoachNoPax', { platform: targetPlatform });
+  }, [
+    stationCode,
+    selectedCheckpoint,
+    fallbackPlatform,
+    firstPax?.coachCode,
+    stepFreeOnly,
+    user?.accessibilityPrefs.wheelchairAssistance,
+    user?.id,
+    isBookingOrigin,
+    activeBooking?.id,
+  ]);
+
+  useEffect(() => {
+    void loadRoute();
+  }, [loadRoute]);
+
+  const targetPlatform = navRoute?.resolvedPlatform ?? fallbackPlatform;
+  const targetGate =
+    navRoute?.resolvedGate ??
+    (isBookingOrigin ? activeBooking?.boardingGate : null) ??
+    `${station.defaultBoardingGatePrefix}-${targetPlatform}`;
+
+  const instructions = navRoute?.instructions ?? [];
+  const activeStep = instructions[Math.min(stepIdx, Math.max(0, instructions.length - 1))];
+
+  const handleSelectCheckpoint = async (ckpt: Exclude<PassengerCheckpoint, 'NONE'>) => {
+    void Haptics.selectionAsync();
+    setSelectedCheckpoint(ckpt);
+    if (isBookingOrigin && activeBooking) {
+      await updateCheckpoint(activeBooking.id, ckpt);
     }
-    if (currentStep.key === 'SEAT') {
-      return firstPax
-        ? t('stationNav.dynamicSeatWithPax', {
-            seat: firstPax.seatNumber,
-            coach: firstPax.coachCode,
-          })
-        : t('stationNav.dynamicSeatNoPax');
-    }
-    return stepFreeOnly
-      ? t(`stationNav.steps.${currentStep.key}.accessibleTip`)
-      : t(`stationNav.steps.${currentStep.key}.instruction`);
-  }, [currentStep.key, targetPlatform, targetGate, firstPax, stepFreeOnly, t]);
+  };
 
   const handleToggleAccessible = async (val: boolean) => {
     setStepFreeOnly(val);
@@ -112,7 +194,7 @@ export const StationNavigationScreen: React.FC = () => {
         accessibilityPrefs: { stepFreeRouteOnly: val },
       });
     } catch {
-      // keep local
+      // Offline queue or local preference
     }
   };
 
@@ -161,84 +243,118 @@ export const StationNavigationScreen: React.FC = () => {
         </Pressable>
       }
     >
-      {/* Prototype Notice */}
+      {/* Explicit Illustrative Layout & Offline Provenance Notice */}
       <View style={styles.protoBanner}>
         <Ionicons name="information-circle-outline" size={16} color={COLORS.warning} />
-        <Text style={styles.protoText}>{t('stationNav.protoNotice')}</Text>
+        <Text style={styles.protoText}>
+          {usingCachedNav || !isOnline
+            ? `Illustrative Station Map (Offline Cached · ${dataFreshnessLabel}) • Manual checkpoint progression`
+            : `${t('stationNav.protoNotice')} · Manual checkpoint progression (no fake GPS)`}
+        </Text>
       </View>
 
-      {/* Route Sequence Pill Strip */}
+      {navRoute?.reroutedDueToClosure ? (
+        <View style={styles.protoBanner}>
+          <Ionicons name="git-branch-outline" size={16} color={COLORS.info} />
+          <Text style={styles.protoText}>
+            Rerouted around temporarily closed corridor segment(s):{' '}
+            {navRoute.closedEdgesEncountered.join(', ')}
+          </Text>
+        </View>
+      ) : null}
+
+      {/* Manual Checkpoint & Dynamic Dijkstra Route Card */}
       <AppCard highlighted>
         <View style={styles.seqHeader}>
           <Text style={styles.seqTitle}>{t('stationNav.wayfindingTitle')}</Text>
           <StatusBadge
-            label={t('stationNav.stepCounter', {
-              current: stepIdx + 1,
-              total: NAV_STEP_COORDS.length,
-            })}
+            label={
+              navRoute?.reachable === false
+                ? 'Route Blocked'
+                : navRoute
+                  ? `${navRoute.totalWalkMinutes} min • ${Math.round(navRoute.totalDistanceMeters)} m`
+                  : t('stationNav.stepCounter', {
+                      current: instructions.length > 0 ? stepIdx + 1 : 0,
+                      total: instructions.length,
+                    })
+            }
           />
         </View>
 
+        <Text style={[styles.detailSub, { marginTop: 6 }]}>
+          Select your current station checkpoint to calculate shortest {stepFreeOnly ? 'step-free ' : ''}route to{' '}
+          {firstPax ? `Coach ${firstPax.coachCode} (PF ${targetPlatform})` : `Platform ${targetPlatform}`}:
+        </Text>
+
         <View style={styles.stepperRow}>
-          {NAV_STEP_COORDS.map((st, idx) => {
-            const isCurrent = idx === stepIdx;
-            const isDone = idx < stepIdx;
+          {CHECKPOINT_CHOICES.map((cp) => {
+            const isCurrent = cp.key === selectedCheckpoint;
             return (
               <Pressable
-                key={st.key}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  setStepIdx(idx);
-                }}
-                style={[
-                  styles.stepPill,
-                  isCurrent && styles.stepPillCurrent,
-                  isDone && styles.stepPillDone,
-                ]}
+                key={cp.key}
+                onPress={() => void handleSelectCheckpoint(cp.key)}
+                style={[styles.stepPill, isCurrent && styles.stepPillCurrent]}
               >
-                <Text
-                  style={[
-                    styles.stepPillText,
-                    (isCurrent || isDone) && styles.stepPillTextActive,
-                  ]}
-                >
-                  {t(`stationNav.steps.${st.key}.short`)}
+                <Text style={[styles.stepPillText, isCurrent && styles.stepPillTextActive]}>
+                  {cp.label}
                 </Text>
               </Pressable>
             );
           })}
         </View>
 
-        <View style={styles.instructionBox}>
-          <Text style={styles.instructionTitle}>
-            {t(`stationNav.steps.${currentStep.key}.title`)}
-          </Text>
-          <Text style={styles.instructionBody}>{dynamicInstruction}</Text>
-        </View>
+        {navRoute && !navRoute.reachable ? (
+          <View style={styles.instructionBox}>
+            <Text style={[styles.instructionTitle, { color: COLORS.error }]}>
+              Destination Currently Unreachable
+            </Text>
+            <Text style={styles.instructionBody}>
+              {navRoute.unreachableReason ||
+                'No accessible corridor currently connects this checkpoint to your platform.'}
+            </Text>
+          </View>
+        ) : activeStep ? (
+          <View style={styles.instructionBox}>
+            <Text style={styles.instructionTitle}>
+              Step {activeStep.stepIndex}/{instructions.length} • {activeStep.toLabel} ({activeStep.levelLabel})
+            </Text>
+            <Text style={styles.instructionBody}>{activeStep.instructionText}</Text>
+          </View>
+        ) : (
+          <View style={styles.instructionBox}>
+            <Text style={styles.instructionTitle}>Already at Target Position</Text>
+            <Text style={styles.instructionBody}>
+              You are at {navRoute?.toNodeCode || `Platform ${targetPlatform}`} (Gate {targetGate}).
+            </Text>
+          </View>
+        )}
 
         <View style={styles.navBtnRow}>
           <AppButton
             title={t('stationNav.prevStep')}
             variant="secondary"
             compact
-            disabled={stepIdx === 0}
+            disabled={stepIdx === 0 || instructions.length === 0}
             style={styles.flex}
             onPress={() => setStepIdx((i) => Math.max(0, i - 1))}
           />
           <AppButton
             title={
-              stepIdx === NAV_STEP_COORDS.length - 1
+              instructions.length > 0 && stepIdx >= instructions.length - 1
                 ? t('stationNav.atSeat')
                 : t('stationNav.nextStep')
             }
             compact
+            disabled={instructions.length === 0}
             style={styles.flex}
-            onPress={() => setStepIdx((i) => Math.min(NAV_STEP_COORDS.length - 1, i + 1))}
+            onPress={() =>
+              setStepIdx((i) => Math.min(Math.max(0, instructions.length - 1), i + 1))
+            }
           />
         </View>
       </AppCard>
 
-      {/* Interactive Prototype Floor Plan Map */}
+      {/* Structured 2D Projection from Backend Station Graph */}
       <AppCard>
         <View style={styles.mapHeader}>
           <Text style={styles.cardHeading}>{t('stationNav.mapTitle')}</Text>
@@ -250,69 +366,73 @@ export const StationNavigationScreen: React.FC = () => {
         </View>
 
         <View style={styles.svgBox}>
-          <Svg width="100%" height={190} viewBox="0 0 360 190">
-            {/* Concourse & Platform Zones */}
-            <Rect x={12} y={18} width={336} height={68} rx={10} fill="#142333" stroke="#253D52" strokeWidth={1.5} />
-            <SvgText x={22} y={36} fill="#9AAAB8" fontSize={10} fontWeight="bold">
-              {t('stationNav.mapPlatformLabel', {
-                platform: targetPlatform,
-                gate: targetGate,
+          <Svg width="100%" height={205} viewBox="0 0 740 340">
+            <Rect x={14} y={14} width={712} height={312} rx={12} fill="#101C2A" stroke="#253D52" strokeWidth={2} />
+            <SvgText x={28} y={38} fill="#9AAAB8" fontSize={14} fontWeight="bold">
+              {`${station.code} ILLUSTRATIVE GRAPH • PF ${targetPlatform} (${targetGate})${firstPax ? ` • COACH ${firstPax.coachCode}` : ''}`}
+            </SvgText>
+
+            {(navRoute?.edges ?? [])
+              .filter((e) => !stepFreeOnly || e.isStepFree)
+              .slice(0, 60)
+              .map((edge) => {
+                const fn = navRoute?.nodes.find((n) => n.id === edge.fromNodeId);
+                const tn = navRoute?.nodes.find((n) => n.id === edge.toNodeId);
+                if (!fn || !tn) return null;
+                return (
+                  <Line
+                    key={edge.edgeCode}
+                    x1={fn.x}
+                    y1={fn.y}
+                    x2={tn.x}
+                    y2={tn.y}
+                    stroke={edge.isTemporarilyClosed || !edge.isOperational ? '#E74C3C' : '#263D52'}
+                    strokeWidth={edge.isTemporarilyClosed ? 3 : 1.5}
+                    strokeDasharray={edge.isTemporarilyClosed ? '5,4' : undefined}
+                  />
+                );
               })}
-            </SvgText>
 
-            <Rect x={12} y={96} width={336} height={78} rx={10} fill="#101C2A" stroke="#253D52" strokeWidth={1.5} />
-            <SvgText x={22} y={114} fill="#9AAAB8" fontSize={10} fontWeight="bold">
-              {t('stationNav.mapConcourseLabel')}
-            </SvgText>
-
-            {/* Route Path */}
-            {NAV_STEP_COORDS.map((st, idx) => {
-              if (idx === NAV_STEP_COORDS.length - 1) return null;
-              const next = NAV_STEP_COORDS[idx + 1];
-              const activeSeg = idx < stepIdx;
+            {(navRoute?.geometry ?? []).map((pt, idx, arr) => {
+              if (idx >= arr.length - 1) return null;
+              const nxt = arr[idx + 1];
+              const isDone = idx < stepIdx;
               return (
                 <Line
-                  key={st.key}
-                  x1={st.coord.x}
-                  y1={st.coord.y}
-                  x2={next.coord.x}
-                  y2={next.coord.y}
-                  stroke={activeSeg ? '#69D6B0' : '#35516B'}
-                  strokeWidth={activeSeg ? 3 : 2}
-                  strokeDasharray={stepFreeOnly ? '4,3' : undefined}
+                  key={`${pt.nodeCode}-${nxt.nodeCode}`}
+                  x1={pt.x}
+                  y1={pt.y}
+                  x2={nxt.x}
+                  y2={nxt.y}
+                  stroke={isDone ? '#69D6B0' : '#5AB2F7'}
+                  strokeWidth={4}
+                  strokeDasharray={stepFreeOnly ? '6,4' : undefined}
                 />
               );
             })}
 
-            {/* Lift Marker */}
-            <Rect x={156} y={92} width={44} height={18} rx={4} fill="#203448" stroke="#5AB2F7" strokeWidth={1} />
-            <SvgText x={178} y={104} fill="#5AB2F7" fontSize={9} fontWeight="bold" textAnchor="middle">
-              {t('stationNav.mapLifts')}
-            </SvgText>
-
-            {/* Step Nodes */}
-            {NAV_STEP_COORDS.map((st, idx) => {
-              const isCurrent = idx === stepIdx;
-              const isDest = idx === NAV_STEP_COORDS.length - 1;
+            {(navRoute?.geometry ?? []).map((pt, idx, arr) => {
+              const isCurrent = idx === Math.min(stepIdx, arr.length - 1);
+              const isDest = idx === arr.length - 1;
               return (
-                <React.Fragment key={st.key}>
+                <React.Fragment key={pt.nodeCode}>
                   <Circle
-                    cx={st.coord.x}
-                    cy={st.coord.y}
-                    r={isCurrent ? 9 : 6}
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={isCurrent ? 11 : 7}
                     fill={isCurrent ? '#69D6B0' : isDest ? '#F5B041' : '#203448'}
-                    stroke={isCurrent ? '#FFFFFF' : '#69D6B0'}
-                    strokeWidth={isCurrent ? 2 : 1}
+                    stroke="#FFFFFF"
+                    strokeWidth={isCurrent ? 2.5 : 1}
                   />
                   <SvgText
-                    x={st.coord.x}
-                    y={st.coord.y + 18}
-                    fill={isCurrent ? '#69D6B0' : '#9AAAB8'}
-                    fontSize={8}
+                    x={pt.x}
+                    y={pt.y + 22}
+                    fill={isCurrent ? '#69D6B0' : '#CBD5E1'}
+                    fontSize={10}
                     fontWeight="bold"
                     textAnchor="middle"
                   >
-                    {t(`stationNav.steps.${st.key}.short`)}
+                    {pt.nodeCode.replace('COACH_', 'C').replace('MAIN_ENTRANCE', 'ENTRY')}
                   </SvgText>
                 </React.Fragment>
               );

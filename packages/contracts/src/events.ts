@@ -10,16 +10,25 @@ export type DomainEventType =
   | 'RAILWAY_RUN_DELAY_UPDATED'
   | 'RAILWAY_PLATFORM_REASSIGNED'
   | 'RAILWAY_RUN_COMPLETED'
+  | 'RAILWAY_RUN_CANCELLED'
   | 'RAILWAY_RUN_RESET'
+  | 'RAILWAY_SIM_TIME_ADVANCED'
+  | 'RAILWAY_RUN_TIME_PROGRESSED'
+  | 'STATION_EDGE_UPDATED'
   | 'BOOKING_CREATED'
   | 'BOOKING_CANCELLED'
-  | 'BOOKING_STATE_CHANGED';
+  | 'BOOKING_STATE_CHANGED'
+  | 'PASSENGER_CHECKPOINT_UPDATED'
+  | 'ORCHESTRATION_UPDATED'
+  | 'RECOVERY_OFFERS_UPDATED';
 
 export type SocketInboundEventType =
   | OperationsEventType
   | DomainEventType
   | 'NOTIFICATION_CREATED'
-  | 'BOOKING_UPDATED';
+  | 'BOOKING_UPDATED'
+  | 'RECOMMENDATION_UPDATED'
+  | 'RECOVERY_UPDATED';
 
 export interface RealtimeEventEnvelope<T extends string = SocketInboundEventType | string> {
   eventId?: string;
@@ -59,6 +68,8 @@ export interface ServerToClientEvents {
   JOURNEY_COMPLETED: (envelope: RealtimeEventEnvelope<'JOURNEY_COMPLETED'>) => void;
   NOTIFICATION_CREATED: (envelope: RealtimeEventEnvelope<'NOTIFICATION_CREATED'>) => void;
   BOOKING_UPDATED: (envelope: RealtimeEventEnvelope<'BOOKING_UPDATED'>) => void;
+  RECOMMENDATION_UPDATED: (envelope: RealtimeEventEnvelope<'RECOMMENDATION_UPDATED'>) => void;
+  RECOVERY_UPDATED: (envelope: RealtimeEventEnvelope<'RECOVERY_UPDATED'>) => void;
 }
 
 export interface ClientToServerEvents {

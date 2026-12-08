@@ -1,3 +1,4 @@
+import type { PublicSharedJourneyDto, StationNavEdgeDto } from '@pravaha/contracts';
 import { ENV } from '../config/env';
 import {
   GateScanResponse,
@@ -287,6 +288,42 @@ export class OperationsApiClient {
       `/api/operations/simulator/${scheduleId}/trigger-approach`,
       { method: 'POST' }
     );
+  }
+
+  cancelSimulatorRun(scheduleId: number, reason?: string) {
+    return this.request<{ simulation: SimulationSnapshot }>(
+      `/api/operations/simulator/${scheduleId}/cancel`,
+      {
+        method: 'POST',
+        body: JSON.stringify(reason ? { reason } : {}),
+      }
+    );
+  }
+
+  getStationNavigationEdges(stationCode: string) {
+    return this.request<{
+      stationCode: string;
+      stationName: string;
+      isIllustrativeLayout: boolean;
+      edges: StationNavEdgeDto[];
+    }>(`/api/operations/stations/${stationCode}/navigation-edges`);
+  }
+
+  updateNavigationEdge(
+    edgeId: number,
+    patch: { isTemporarilyClosed?: boolean; isOperational?: boolean; closureReason?: string | null }
+  ) {
+    return this.request<{ edge: StationNavEdgeDto }>(
+      `/api/operations/navigation/edges/${edgeId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    );
+  }
+
+  getPublicSharedJourney(token: string) {
+    return this.request<{ sharedJourney: PublicSharedJourneyDto }>(`/api/share/${token}`);
   }
 
   getReplayEvents(afterSeq: number) {

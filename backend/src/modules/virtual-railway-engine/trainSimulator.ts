@@ -263,7 +263,8 @@ export class TrainSimulatorEngine {
       if (cur.rowCount === 0) {
         throw new Error(`Simulation clock not initialized for ${environment}`);
       }
-      const nextMinutes = Math.min(1439.999, Number(cur.rows[0].sim_minutes_since_midnight) + Math.max(0, deltaSimMinutes));
+      const prevMinutes = Number(cur.rows[0].sim_minutes_since_midnight);
+      const nextMinutes = Math.min(1439.999, prevMinutes + Math.max(0, deltaSimMinutes));
       const updated = await client.query<ClockRow>(
         `UPDATE simulation_clock
          SET sim_minutes_since_midnight = $2,
@@ -274,7 +275,21 @@ export class TrainSimulatorEngine {
          RETURNING *`,
         [environment, nextMinutes]
       );
-      return toClockDto(updated.rows[0]);
+      const dto = toClockDto(updated.rows[0]);
+      if (Math.floor(prevMinutes / 3) !== Math.floor(nextMinutes / 3) || deltaSimMinutes >= 2) {
+        await enqueueOutboxEvent(client, {
+          aggregateType: 'SIM_CLOCK',
+          aggregateId: environment,
+          eventType: 'RAILWAY_SIM_TIME_ADVANCED',
+          targetRooms: ['operations'],
+          payload: {
+            environment,
+            activeRunDate: dto.activeRunDate,
+            simMinutesSinceMidnight: dto.simMinutesSinceMidnight,
+          },
+        });
+      }
+      return dto;
     });
 
     const updatedRuns = await this.syncRunsWithClock(
@@ -647,6 +662,83 @@ export class TrainSimulatorEngine {
           runDate: snap.runDate,
           runMode: snap.runMode,
           telemetrySource: snap.telemetrySource,
+          simulation: snap,
+        },
+      });
+      return snap;
+    });
+
+    emitScheduleTelemetry(updated.scheduleId, { simulation: updated }, updated.trainRunId);
+    return updated;
+  }
+
+  async cancelRun(
+    scheduleId: number,
+    reason = 'Operational service cancellation',
+    triggeredBy = 'OPERATIONS',
+    scope?: RunScopeOptions
+  ): Promise<SimulationStateSnapshot> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+
+    const updated = await withTransactionRetry(async (client) => {
+      const cur = await client.query<JoinedRunRow>(
+        `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+         FROM train_runs tr
+         JOIN trains t ON t.id = tr.train_id
+         JOIN schedules s ON s.id = tr.schedule_id
+         WHERE tr.id = $1 FOR UPDATE OF tr`,
+        [targetRunId]
+      );
+      if (cur.rowCount === 0) throw new Error(`Train run ${targetRunId} not found`);
+      const run = cur.rows[0];
+
+      await client.query(
+        `UPDATE train_runs
+         SET phase = 'CANCELLED',
+             is_running = FALSE,
+             current_speed_kmh = 0,
+             boarding_status = 'COMPLETED',
+             updated_at = NOW()
+         WHERE id = $1`,
+        [targetRunId]
+      );
+
+      await client.query(
+        `UPDATE train_run_stops
+         SET boarding_window_status = 'CLOSED',
+             stop_status = CASE WHEN stop_status = 'DEPARTED' THEN 'DEPARTED' ELSE 'SKIPPED' END
+         WHERE train_run_id = $1`,
+        [targetRunId]
+      );
+
+      await client.query(
+        `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+         VALUES ($1, $2, $3, 'TRAIN_CANCELLED', $4, $5)`,
+        [
+          run.schedule_id,
+          run.id,
+          run.train_id,
+          JSON.stringify({ trainRunId: parseInt(String(run.id), 10), reason }),
+          triggeredBy,
+        ]
+      );
+
+      const snap = (await this.fetchJoinedRunSnapshot(client, targetRunId))!;
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'RAILWAY_RUN_CANCELLED',
+        targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+        payload: {
+          trainRunId: snap.trainRunId,
+          scheduleId: snap.scheduleId,
+          trainId: run.train_id,
+          trainNumber: run.train_number,
+          trainName: run.train_name,
+          runDate: snap.runDate,
+          runMode: snap.runMode,
+          telemetrySource: snap.telemetrySource,
+          reason,
           simulation: snap,
         },
       });
@@ -1441,6 +1533,23 @@ export class TrainSimulatorEngine {
           runMode: updatedSnap.runMode,
           telemetrySource: updatedSnap.telemetrySource,
           simulation: updatedSnap,
+        },
+      });
+    }
+
+    if (
+      stopEventsEmitted === 0 &&
+      nextElapsed < effectiveSpan &&
+      (Math.floor(prevElapsed / 3) !== Math.floor(nextElapsed / 3) || deltaSimMinutes >= 2)
+    ) {
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'RAILWAY_RUN_TIME_PROGRESSED',
+        targetRooms: ['operations'],
+        payload: {
+          trainRunId: parseInt(String(run.id), 10),
+          elapsedSimMinutes: nextElapsed,
         },
       });
     }

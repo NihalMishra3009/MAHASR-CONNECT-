@@ -14,6 +14,11 @@ import { seedDatabase } from '../db/seed';
 import { emitUserEvent, getSocketServer, initSocketServer } from '../realtime/socketServer';
 
 const app = createApp();
+const phase0TravelDate = new Date(
+  Date.UTC(2029, 0, 1) + (500 + (Math.floor(Date.now() / 1000) % 150)) * 86400000
+)
+  .toISOString()
+  .slice(0, 10);
 
 /** Connects a raw Engine.IO v4 WebSocket client to test real Socket.IO JWT handshakes & rooms. */
 function connectSocketIoRaw(
@@ -118,11 +123,11 @@ describe('Phase 0 — Security Hardening & API Contract Alignment', () => {
     assert.ok(otherGuest.body.user.id);
 
     // Create a booking for ownerUserId for QR validation & gate scan checks
-    const searchRes = await request(app).get('/api/trains/search?from=MUM&to=SBR&date=2026-12-22');
+    const searchRes = await request(app).get(`/api/trains/search?from=MUM&to=SBR&date=${phase0TravelDate}`);
     assert.equal(searchRes.status, 200);
     scheduleId = searchRes.body.trains[0].scheduleId;
 
-    const seatsRes = await request(app).get(`/api/trains/${scheduleId}/seats?date=2026-12-22`);
+    const seatsRes = await request(app).get(`/api/trains/${scheduleId}/seats?date=${phase0TravelDate}`);
     const stdCoach = seatsRes.body.coaches.find((c: { coachCode: string }) => c.coachCode === 'C2');
     const freeSeat = stdCoach.seats.find((s: { status: string }) => s.status === 'AVAILABLE');
 
@@ -133,7 +138,7 @@ describe('Phase 0 — Security Hardening & API Contract Alignment', () => {
         scheduleId,
         originCode: 'MUM',
         destinationCode: 'SBR',
-        travelDate: '2026-12-22',
+        travelDate: phase0TravelDate,
         coachClass: 'STANDARD',
         passengers: [
           {
@@ -162,6 +167,7 @@ describe('Phase 0 — Security Hardening & API Contract Alignment', () => {
         port: 4000,
         nodeEnv: 'development',
         corsOrigin: '*',
+        publicWebUrl: '',
         databaseUrl: 'postgres://localhost/db',
         jwtSecret: DEFAULT_JWT_SECRET,
         qrSigningSecret: DEFAULT_QR_SIGNING_SECRET,
@@ -183,6 +189,7 @@ describe('Phase 0 — Security Hardening & API Contract Alignment', () => {
           port: 4000,
           nodeEnv: 'production',
           corsOrigin: '*',
+          publicWebUrl: '',
           databaseUrl: 'postgres://localhost/db',
           jwtSecret: DEFAULT_JWT_SECRET,
           qrSigningSecret: 'a-very-strong-production-qr-secret-key-32chars',
@@ -205,6 +212,7 @@ describe('Phase 0 — Security Hardening & API Contract Alignment', () => {
           port: 4000,
           nodeEnv: 'production',
           corsOrigin: '*',
+          publicWebUrl: '',
           databaseUrl: 'postgres://localhost/db',
           jwtSecret: 'too-short',
           qrSigningSecret: DEFAULT_QR_SIGNING_SECRET,
@@ -226,6 +234,7 @@ describe('Phase 0 — Security Hardening & API Contract Alignment', () => {
         port: 4000,
         nodeEnv: 'production',
         corsOrigin: '*',
+        publicWebUrl: '',
         databaseUrl: 'postgres://localhost/db',
         jwtSecret: 'strong-prod-jwt-signing-secret-at-least-32-chars',
         qrSigningSecret: 'strong-prod-qr-hmac-secret-at-least-32-chars',

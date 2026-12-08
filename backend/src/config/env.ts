@@ -10,6 +10,7 @@ export const env = {
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
   corsOrigin: process.env.CORS_ORIGIN || '*',
+  publicWebUrl: (process.env.PUBLIC_WEB_URL || '').trim(),
   databaseUrl:
     process.env.DATABASE_URL || 'postgresql://postgres@localhost:5432/mahsr_connect',
   jwtSecret: process.env.JWT_SECRET || DEFAULT_JWT_SECRET,

@@ -42,6 +42,27 @@ export const PlatformsPage: React.FC = () => {
     refetchInterval: 8000,
   });
 
+  const { data: navEdgesData } = useQuery({
+    queryKey: ['ops', 'nav-edges', stationCode],
+    queryFn: () => opsApi.getStationNavigationEdges(stationCode),
+  });
+
+  const edgeToggleMutation = useMutation({
+    mutationFn: (vars: { edgeId: number; close: boolean }) =>
+      opsApi.updateNavigationEdge(vars.edgeId, {
+        isTemporarilyClosed: vars.close,
+        closureReason: vars.close ? 'Operations control passage closure' : null,
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['ops', 'nav-edges', stationCode] });
+      pushToast({
+        title: res.edge.isTemporarilyClosed ? 'Passage Closed' : 'Passage Reopened',
+        description: `${res.edge.edgeCode} updated for ${stationCode} passenger routing.`,
+        variant: 'info',
+      });
+    },
+  });
+
   useEffect(() => {
     if (data?.stationTrains?.length) {
       setSelectedScheduleId((prev) =>
@@ -392,6 +413,70 @@ export const PlatformsPage: React.FC = () => {
         onConfirm={() => assignMutation.mutate()}
         onCancel={() => setConfirmOpen(false)}
       />
+
+      {/* Station Navigation Passages & Gate Closure Controls (3A) */}
+      <div className="card" style={{ marginTop: 18 }}>
+        <div className="card-header">
+          <span className="card-title">
+            Station Concourse & Gate Edges ({stationCode})
+          </span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Toggle temporary passage closures to trigger dynamic Dijkstra rerouting
+          </span>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          {(navEdgesData?.edges ?? [])
+            .filter(
+              (e) =>
+                e.transitionType === 'ESCALATOR' ||
+                e.transitionType === 'STAIRS' ||
+                e.transitionType === 'ELEVATOR' ||
+                e.transitionType === 'GATE_CHANNEL'
+            )
+            .slice(0, 12)
+            .map((edge) => (
+              <div
+                key={edge.id}
+                style={{
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 8,
+                  padding: '8px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  background: edge.isTemporarilyClosed
+                    ? 'var(--status-cancelled-bg)'
+                    : 'var(--bg-secondary)',
+                }}
+              >
+                <div>
+                  <div className="mono" style={{ fontSize: 12, fontWeight: 700 }}>
+                    {edge.edgeCode}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                    {edge.transitionType} · {edge.traversalSeconds}s ·{' '}
+                    {edge.isStepFree ? 'Step-Free' : 'Stepped'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${
+                    edge.isTemporarilyClosed ? 'btn-primary' : 'btn-danger'
+                  }`}
+                  disabled={edgeToggleMutation.isPending}
+                  onClick={() =>
+                    edgeToggleMutation.mutate({
+                      edgeId: edge.id,
+                      close: !edge.isTemporarilyClosed,
+                    })
+                  }
+                >
+                  {edge.isTemporarilyClosed ? 'Reopen' : 'Close'}
+                </button>
+              </div>
+            ))}
+        </div>
+      </div>
     </>
   );
 };

@@ -240,11 +240,27 @@ export interface AppNotification {
   id: string;
   bookingId: string | null;
   trainId: number | null;
+  trainRunId?: number | null;
   eventType: string;
+  priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'CRITICAL';
   title: string;
   body: string;
+  templateKey?: string | null;
   metadata: Record<string, unknown>;
+  action?: {
+    type:
+      | 'OPEN_TICKET_QR'
+      | 'OPEN_LIVE_JOURNEY'
+      | 'OPEN_STATION_NAV'
+      | 'OPEN_RECOVERY_OFFER'
+      | 'OPEN_PLATFORM_BOARDING'
+      | 'NONE';
+    labelKey: string;
+    params: Record<string, unknown>;
+  } | null;
   isRead: boolean;
+  isStale?: boolean;
+  expiresAt?: string | null;
   createdAt: string;
 }
 

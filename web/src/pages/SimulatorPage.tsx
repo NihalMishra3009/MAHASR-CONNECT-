@@ -630,6 +630,29 @@ export const SimulatorPage: React.FC = () => {
                   >
                     <RotateCcw size={15} /> Reset Run
                   </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={
+                      simMut.isPending || selectedTrain.simulation.phase === 'CANCELLED'
+                    }
+                    onClick={() =>
+                      simMut.mutate(async () => {
+                        await opsApi.cancelSimulatorRun(
+                          selectedTrain.scheduleId,
+                          'Operations cancelled run for disruption recovery'
+                        );
+                        pushToast({
+                          title: `Cancelled #${selectedTrain.trainNumber} Run`,
+                          description: 'Passengers on this run now receive journey recovery offers.',
+                          variant: 'warning',
+                        });
+                      })
+                    }
+                  >
+                    Cancel Run
+                  </button>
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

@@ -43,6 +43,7 @@ export const preferencesSchema = z.object({
     })
     .partial()
     .optional(),
+  clientUpdatedAt: z.string().datetime().optional(),
 });
 
 export const otpRequestSchema = z.object({
@@ -107,6 +108,7 @@ export const createBookingSchema = z.object({
 
 export const assistanceSchema = z.object({
   note: z.string().trim().min(1).max(240).optional(),
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
 });
 
 export const validateTicketSchema = z.object({
@@ -267,3 +269,77 @@ export const simulationClockResetSchema = z
   })
   .optional()
   .default({ environment: 'SANDBOX' });
+
+// 3A — Station Navigation Schemas
+export const stationNavigationQuerySchema = z.object({
+  fromNode: z.string().trim().min(1).max(48).optional(),
+  checkpoint: z
+    .enum([
+      'NONE',
+      'AT_ENTRANCE',
+      'PASSED_SECURITY',
+      'TICKET_VERIFIED',
+      'AT_WAITING_AREA',
+      'AT_BOARDING_GATE',
+      'ON_PLATFORM',
+      'AT_COACH',
+      'BOARDED',
+    ])
+    .optional(),
+  toPlatform: z.coerce.number().int().min(1).max(6).optional(),
+  toNode: z.string().trim().min(1).max(48).optional(),
+  coachCode: z.string().trim().min(1).max(10).optional(),
+  stepFree: z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .optional()
+    .transform((v) => v === true || v === 'true' || v === '1'),
+  wheelchair: z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .optional()
+    .transform((v) => v === true || v === 'true' || v === '1'),
+  bookingId: z.string().uuid().optional(),
+  trainRunId: z.coerce.number().int().positive().optional(),
+});
+
+export const stationEdgeUpdateSchema = z.object({
+  isTemporarilyClosed: z.boolean().optional(),
+  isOperational: z.boolean().optional(),
+  closureReason: z.string().trim().max(200).nullable().optional(),
+});
+
+// 3B — Journey Orchestration Schemas
+export const updateCheckpointSchema = z.object({
+  checkpoint: z.enum([
+    'AT_ENTRANCE',
+    'PASSED_SECURITY',
+    'TICKET_VERIFIED',
+    'AT_WAITING_AREA',
+    'AT_BOARDING_GATE',
+    'ON_PLATFORM',
+    'AT_COACH',
+    'BOARDED',
+  ]),
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
+  clientUpdatedAt: z.string().datetime().optional(),
+});
+
+export const acknowledgeRecommendationSchema = z.object({
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
+});
+
+// 3C — Journey Recovery Schemas
+export const simulatorCancelRunSchema = z
+  .object({
+    reason: z.string().trim().min(3).max(200).optional(),
+    runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+    trainRunId: z.number().int().positive().optional(),
+  })
+  .optional()
+  .default({});
+
+// 3F — Secure Journey Sharing Schemas
+export const createShareLinkSchema = z.object({
+  expiresInHours: z.coerce.number().min(0.25).max(48).default(6),
+  label: z.string().trim().min(1).max(80).optional(),
+});

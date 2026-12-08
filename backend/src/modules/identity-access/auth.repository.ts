@@ -7,6 +7,7 @@ export interface UserPrefsRecord {
   preferred_language: string;
   notification_prefs: Record<string, unknown>;
   accessibility_prefs: Record<string, unknown>;
+  updated_at: Date | string;
 }
 
 export interface OtpChallengeRecord {
@@ -106,7 +107,7 @@ export class AuthRepository {
 
   async findUserPrefsById(userId: string): Promise<UserPrefsRecord | null> {
     const res = await query<UserPrefsRecord>(
-      `SELECT full_name, phone, phone_verified, preferred_language, notification_prefs, accessibility_prefs
+      `SELECT full_name, phone, phone_verified, preferred_language, notification_prefs, accessibility_prefs, updated_at
        FROM users WHERE id = $1`,
       [userId]
     );

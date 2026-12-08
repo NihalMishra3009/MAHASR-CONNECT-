@@ -173,11 +173,21 @@ export class AuthService {
       preferredLanguage?: LanguageCode;
       notificationPrefs?: Partial<NotificationPrefs>;
       accessibilityPrefs?: Partial<AccessibilityPrefs>;
+      clientUpdatedAt?: string;
     }
   ) {
     const row = await this.repo.findUserPrefsById(userId);
     if (!row) {
       throw new AuthServiceError(404, { error: 'User not found' });
+    }
+
+    // Protect newer authoritative preferences against stale offline queue replays
+    if (body.clientUpdatedAt) {
+      const clientTs = new Date(body.clientUpdatedAt).getTime();
+      const serverTs = new Date(row.updated_at).getTime();
+      if (Number.isFinite(clientTs) && Number.isFinite(serverTs) && serverTs > clientTs) {
+        return this.getCurrentUser(userId);
+      }
     }
 
     const nextNotif = { ...(row.notification_prefs as object), ...(body.notificationPrefs ?? {}) };

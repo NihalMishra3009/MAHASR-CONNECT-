@@ -50,9 +50,95 @@ export type NotificationEventType =
   | 'PASSENGER_BOARDED'
   | 'PLATFORM_CHANGED'
   | 'TRAIN_DELAYED'
+  | 'TRAIN_CANCELLED'
   | 'DESTINATION_APPROACHING'
   | 'JOURNEY_COMPLETED'
-  | 'BOOKING_CONFIRMED';
+  | 'BOOKING_CONFIRMED'
+  | 'BOARDING_CLOSING_SOON'
+  | 'NAVIGATION_REROUTED'
+  | 'RECOVERY_OFFERED';
+
+export type NotificationPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'CRITICAL';
+
+export type StationNavNodeType =
+  | 'ENTRANCE'
+  | 'SECURITY'
+  | 'TICKET_VERIFICATION'
+  | 'BOARDING_GATE'
+  | 'PLATFORM'
+  | 'COACH_BOARDING'
+  | 'ELEVATOR'
+  | 'ESCALATOR'
+  | 'STAIRS'
+  | 'WAITING_AREA'
+  | 'ACCESSIBLE_FACILITY';
+
+export type StationNavEdgeTransitionType =
+  | 'WALKWAY'
+  | 'ELEVATOR'
+  | 'ESCALATOR'
+  | 'STAIRS'
+  | 'RAMP'
+  | 'SECURITY_LANE'
+  | 'GATE_CHANNEL'
+  | 'PLATFORM_WALK';
+
+export type PassengerCheckpoint =
+  | 'NONE'
+  | 'AT_ENTRANCE'
+  | 'PASSED_SECURITY'
+  | 'TICKET_VERIFIED'
+  | 'AT_WAITING_AREA'
+  | 'AT_BOARDING_GATE'
+  | 'ON_PLATFORM'
+  | 'AT_COACH'
+  | 'BOARDED';
+
+export type ReadinessCategory =
+  | 'ON_TRACK'
+  | 'ATTENTION_REQUIRED'
+  | 'AT_RISK'
+  | 'CRITICAL';
+
+export type RecommendationStatus =
+  | 'ACTIVE'
+  | 'ACKNOWLEDGED'
+  | 'SUPERSEDED'
+  | 'EXPIRED'
+  | 'INVALIDATED';
+
+export type RecoveryDisruptionType =
+  | 'TRAIN_DELAY'
+  | 'TRAIN_CANCELLED'
+  | 'PLATFORM_CHANGE'
+  | 'GATE_CLOSURE'
+  | 'MISSED_BOARDING_WINDOW'
+  | 'PATH_UNAVAILABLE'
+  | 'INSUFFICIENT_TIME';
+
+export type RecoveryOptionType =
+  | 'UPDATED_ROUTE'
+  | 'ALTERNATIVE_BOARDING'
+  | 'REVISED_ETA'
+  | 'ALTERNATIVE_TRAIN'
+  | 'ASSISTANCE_REQUEST'
+  | 'REBOOKING_SUGGESTION';
+
+export type RecoveryOfferStatus =
+  | 'OFFERED'
+  | 'ACCEPTED'
+  | 'ASSISTANCE_REQUESTED'
+  | 'DISMISSED'
+  | 'EXPIRED'
+  | 'SUPERSEDED';
+
+export type SmartNotificationActionType =
+  | 'OPEN_TICKET_QR'
+  | 'OPEN_LIVE_JOURNEY'
+  | 'OPEN_STATION_NAV'
+  | 'OPEN_RECOVERY_OFFER'
+  | 'OPEN_PLATFORM_BOARDING'
+  | 'NONE';
 
 export type RealtimeEventType =
   | 'TRAIN_POSITION_UPDATED'

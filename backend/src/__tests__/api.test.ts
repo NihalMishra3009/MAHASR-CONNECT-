@@ -7,6 +7,11 @@ import { seedDatabase } from '../db/seed';
 import { canTransitionJourneyState } from '../modules/journey-lifecycle';
 
 const app = createApp();
+const testTravelDate = new Date(
+  Date.UTC(2029, 0, 1) + ((Math.floor(Date.now() / 1000) % 150) + 1) * 86400000
+)
+  .toISOString()
+  .slice(0, 10);
 
 describe('MAHSR Connect Backend API & Engines', () => {
   let token = '';
@@ -83,12 +88,12 @@ describe('MAHSR Connect Backend API & Engines', () => {
     const invalid = await request(app).get('/api/trains/search?from=MUM&to=MUM');
     assert.equal(invalid.status, 400);
 
-    const valid = await request(app).get('/api/trains/search?from=MUM&to=SBR&date=2026-12-20');
+    const valid = await request(app).get(`/api/trains/search?from=MUM&to=SBR&date=${testTravelDate}`);
     assert.equal(valid.status, 200);
     assert.ok(valid.body.trains.length >= 2);
     scheduleId = valid.body.trains[0].scheduleId;
 
-    const sb = await request(app).get('/api/trains/search?from=SBR&to=MUM&date=2026-12-20');
+    const sb = await request(app).get(`/api/trains/search?from=SBR&to=MUM&date=${testTravelDate}`);
     assert.equal(sb.status, 200);
     assert.equal(sb.body.query.direction, 'SOUTHBOUND');
     assert.ok(sb.body.trains.length >= 2);
@@ -96,7 +101,7 @@ describe('MAHSR Connect Backend API & Engines', () => {
 
   it('Seat locking, booking persistence, duplicate protection, and QR validation work end-to-end', async () => {
     const seatsRes = await request(app)
-      .get(`/api/trains/${scheduleId}/seats?date=2026-12-20`)
+      .get(`/api/trains/${scheduleId}/seats?date=${testTravelDate}`)
       .set('Authorization', `Bearer ${token}`);
     assert.equal(seatsRes.status, 200);
 
@@ -109,7 +114,7 @@ describe('MAHSR Connect Backend API & Engines', () => {
     const lockRes = await request(app)
       .post('/api/bookings/lock-seats')
       .set('Authorization', `Bearer ${token}`)
-      .send({ scheduleId, travelDate: '2026-12-20', seatIds: [availableSeatId] });
+      .send({ scheduleId, travelDate: testTravelDate, seatIds: [availableSeatId] });
     assert.equal(lockRes.status, 200);
     assert.equal(lockRes.body.locked, true);
 
@@ -121,7 +126,7 @@ describe('MAHSR Connect Backend API & Engines', () => {
         scheduleId,
         originCode: 'MUM',
         destinationCode: 'SBR',
-        travelDate: '2026-12-20',
+        travelDate: testTravelDate,
         coachClass: 'STANDARD',
         passengers: [
           {
@@ -148,7 +153,7 @@ describe('MAHSR Connect Backend API & Engines', () => {
         scheduleId,
         originCode: 'MUM',
         destinationCode: 'SBR',
-        travelDate: '2026-12-20',
+        travelDate: testTravelDate,
         coachClass: 'STANDARD',
         passengers: [
           {

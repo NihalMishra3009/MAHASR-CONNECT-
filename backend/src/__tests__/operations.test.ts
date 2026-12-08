@@ -6,6 +6,13 @@ import { pool } from '../db/pool';
 import { seedDatabase } from '../db/seed';
 
 const app = createApp();
+const opsSeed = Math.floor(Date.now() / 1000) % 150;
+const opsDatePrimary = new Date(Date.UTC(2029, 0, 1) + (180 + opsSeed) * 86400000)
+  .toISOString()
+  .slice(0, 10);
+const opsDateSecondary = new Date(Date.UTC(2029, 0, 1) + (340 + opsSeed) * 86400000)
+  .toISOString()
+  .slice(0, 10);
 
 describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
   let opsToken = '';
@@ -75,7 +82,7 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
 
     // Passenger books a seat on Train 89101
     const seatsRes = await request(app)
-      .get(`/api/trains/${scheduleId}/seats?date=2026-12-22`)
+      .get(`/api/trains/${scheduleId}/seats?date=${opsDatePrimary}`)
       .set('Authorization', `Bearer ${passengerToken}`);
     const c3 = seatsRes.body.coaches.find((c: { coachCode: string }) => c.coachCode === 'C3');
     seatId = c3.seats.find((s: { status: string }) => s.status === 'AVAILABLE').id;
@@ -87,7 +94,7 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
         scheduleId,
         originCode: 'MUM',
         destinationCode: 'SBR',
-        travelDate: '2026-12-22',
+        travelDate: opsDatePrimary,
         coachClass: 'STANDARD',
         passengers: [
           {
@@ -217,13 +224,13 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
     const t89102 = trainsRes.body.trains.find((t: { trainNumber: string }) => t.trainNumber === '89102');
 
     const seatsA = await request(app)
-      .get(`/api/trains/${t89101.scheduleId}/seats?date=2026-12-26`)
+      .get(`/api/trains/${t89101.scheduleId}/seats?date=${opsDateSecondary}`)
       .set('Authorization', `Bearer ${paxAToken}`);
     const seatAId = seatsA.body.coaches.find((c: { coachCode: string }) => c.coachCode === 'C2')
       .seats.find((s: { status: string }) => s.status === 'AVAILABLE').id;
 
     const seatsB = await request(app)
-      .get(`/api/trains/${t89102.scheduleId}/seats?date=2026-12-26`)
+      .get(`/api/trains/${t89102.scheduleId}/seats?date=${opsDateSecondary}`)
       .set('Authorization', `Bearer ${paxBToken}`);
     const seatBId = seatsB.body.coaches.find((c: { coachCode: string }) => c.coachCode === 'C2')
       .seats.find((s: { status: string }) => s.status === 'AVAILABLE').id;
@@ -235,7 +242,7 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
         scheduleId: t89101.scheduleId,
         originCode: 'MUM',
         destinationCode: 'SBR',
-        travelDate: '2026-12-26',
+        travelDate: opsDateSecondary,
         coachClass: 'STANDARD',
         passengers: [{ fullName: 'Targeted Pax A', age: 25, gender: 'MALE', idType: 'AADHAAR', idLast4: '1111', seatId: seatAId }],
       });
@@ -248,7 +255,7 @@ describe('MAHSR Operations Control Center API & Cross-App Sync', () => {
         scheduleId: t89102.scheduleId,
         originCode: 'SBR',
         destinationCode: 'MUM',
-        travelDate: '2026-12-26',
+        travelDate: opsDateSecondary,
         coachClass: 'STANDARD',
         passengers: [{ fullName: 'Unrelated Pax B', age: 26, gender: 'FEMALE', idType: 'AADHAAR', idLast4: '2222', seatId: seatBId }],
       });

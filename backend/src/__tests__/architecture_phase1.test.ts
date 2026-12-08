@@ -14,8 +14,12 @@ const EXPECTED_MODULES = [
   'corridor-catalog',
   'identity-access',
   'journey-lifecycle',
+  'journey-orchestration',
+  'journey-recovery',
+  'journey-sharing',
   'railway-operations',
   'reservation-ticketing',
+  'station-navigation',
   'virtual-railway-engine',
 ] as const;
 
@@ -155,19 +159,24 @@ describe('Phase 1 — Backend Modularization & Shared Contracts', () => {
   });
 
   it('hydrates multiple passenger bookings cleanly without N+1 per-booking query loops', async () => {
+    const travelDate = new Date(
+      Date.UTC(2029, 0, 1) + ((Math.floor(Date.now() / 1000) % 200) + 1) * 86400000
+    )
+      .toISOString()
+      .slice(0, 10);
     const guestRes = await request(app).post('/api/auth/guest').send({ fullName: 'Batch Query User' });
     assert.equal(guestRes.status, 201);
     const guestToken = guestRes.body.token as string;
 
     const searchRes = await request(app)
       .get('/api/trains/search')
-      .query({ from: 'MUM', to: 'SBR', date: '2026-12-28', passengers: 1 });
+      .query({ from: 'MUM', to: 'SBR', date: travelDate, passengers: 1 });
     assert.equal(searchRes.status, 200);
     const scheduleId = searchRes.body.trains[0].scheduleId as number;
 
     const seatsRes = await request(app)
       .get(`/api/trains/${scheduleId}/seats`)
-      .query({ date: '2026-12-28' })
+      .query({ date: travelDate })
       .set('Authorization', `Bearer ${guestToken}`);
     assert.equal(seatsRes.status, 200);
 
@@ -184,7 +193,7 @@ describe('Phase 1 — Backend Modularization & Shared Contracts', () => {
           scheduleId,
           originCode: 'MUM',
           destinationCode: 'SBR',
-          travelDate: '2026-12-28',
+          travelDate,
           coachClass: 'STANDARD',
           passengers: [
             {
