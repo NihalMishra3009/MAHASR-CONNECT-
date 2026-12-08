@@ -1,31 +1,20 @@
-export type LanguageCode = 'en' | 'hi' | 'gu' | 'mr';
+import type {
+  AccessibilityPrefs,
+  BoardingStatus,
+  CoachClass,
+  JourneyState,
+  LanguageCode,
+  NotificationPrefs,
+} from '@pravaha/contracts';
 
-export type JourneyState =
-  | 'BOOKED'
-  | 'AT_STATION'
-  | 'BOARDING'
-  | 'ONBOARD'
-  | 'ARRIVING'
-  | 'COMPLETED'
-  | 'CANCELLED';
-
-export type BoardingStatus = 'NOT_STARTED' | 'OPEN' | 'COMPLETED';
-export type CoachClass = 'BUSINESS' | 'EXECUTIVE' | 'STANDARD';
-
-export interface NotificationPrefs {
-  departureReminder: boolean;
-  boardingAlerts: boolean;
-  platformChanges: boolean;
-  delayAlerts: boolean;
-  arrivalAlerts: boolean;
-}
-
-export interface AccessibilityPrefs {
-  wheelchairAssistance: boolean;
-  stepFreeRouteOnly: boolean;
-  visualHighContrast: boolean;
-  audioGuidance: boolean;
-}
+export type {
+  AccessibilityPrefs,
+  BoardingStatus,
+  CoachClass,
+  JourneyState,
+  LanguageCode,
+  NotificationPrefs,
+};
 
 export interface UserProfile {
   id: string;

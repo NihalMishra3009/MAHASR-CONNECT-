@@ -1,13 +1,8 @@
+import { REALTIME_EVENT_CHANNEL, type RealtimeEventEnvelope } from '@pravaha/contracts';
 import { io, Socket } from 'socket.io-client';
 import { ENV } from '../config/env';
 
-export interface RealtimeEventEnvelope {
-  eventType: string;
-  scheduleId?: number;
-  userId?: string;
-  timestamp: string;
-  payload: Record<string, unknown>;
-}
+export type { RealtimeEventEnvelope };
 
 type EventHandler = (envelope: RealtimeEventEnvelope) => void;
 type StatusHandler = (connected: boolean) => void;
@@ -54,7 +49,7 @@ class OperationsRealtimeClient {
       this.statusHandlers.forEach((h) => h(false));
     });
 
-    this.socket.on('mahsr:event', (envelope: RealtimeEventEnvelope) => {
+    this.socket.on(REALTIME_EVENT_CHANNEL, (envelope: RealtimeEventEnvelope) => {
       if (!envelope || !envelope.eventType) return;
       // Duplicate event guard within short window
       const dedupeId = `${envelope.eventType}:${envelope.scheduleId ?? ''}:${envelope.timestamp}`;

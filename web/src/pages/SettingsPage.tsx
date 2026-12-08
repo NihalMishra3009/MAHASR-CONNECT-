@@ -10,9 +10,7 @@ import {
 import React, { useState } from 'react';
 import { StatusPill } from '../components/StatusPill';
 import { ENV } from '../config/env';
-import { useOperations } from '../context/OperationsContext';
-
-const PREF_TOAST_ALERTS_KEY = 'mahsr_ops_pref_toast_alerts';
+import { PREF_TOAST_ALERTS_KEY, useOperations } from '../context/OperationsContext';
 
 export const SettingsPage: React.FC = () => {
   const { user, isWsConnected, lastUpdateAt, stations, signOut, pushToast } = useOperations();
@@ -32,11 +30,14 @@ export const SettingsPage: React.FC = () => {
     } catch {
       // ignore storage failure
     }
-    pushToast({
-      title: 'Preference Updated',
-      description: `Operator toast notifications ${next ? 'enabled' : 'muted'} for this browser.`,
-      variant: 'info',
-    });
+    pushToast(
+      {
+        title: 'Preference Updated',
+        description: `Operator toast notifications ${next ? 'enabled' : 'muted'} for this browser.`,
+        variant: 'info',
+      },
+      { force: true }
+    );
   };
 
   return (

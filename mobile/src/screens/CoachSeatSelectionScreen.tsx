@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { computeBookingFareBreakdown } from '@pravaha/contracts';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
@@ -121,25 +122,29 @@ export const CoachSeatSelectionScreen: React.FC = () => {
     return Array.from(byRow.entries()).sort((a, b) => a[0] - b[0]);
   }, [activeCoach]);
 
-  // Fare Calculation based on selected seats' coach classes
+  // Fare Calculation based on selected seats' coach classes via @pravaha/contracts
   const fareSummary = useMemo(() => {
-    let base = 0;
-    for (const sid of selectedSeatIds) {
-      const entry = seatLookup.get(sid);
-      if (entry) {
-        base += train.classes[entry.coach.coachClass].fareInr;
-      }
-    }
-    if (selectedSeatIds.length === 0 && activeCoach) {
-      base = train.classes[activeCoach.coachClass].fareInr * passengerCount;
-    }
-    const convenienceFee = 45 * Math.max(selectedSeatIds.length, passengerCount);
-    const gst = Math.round(base * 0.05);
+    const selectedFares = selectedSeatIds
+      .map((sid) => seatLookup.get(sid))
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+      .map((entry) => train.classes[entry.coach.coachClass].fareInr);
+
+    const perSeatFares =
+      selectedFares.length > 0
+        ? [
+            ...selectedFares,
+            ...Array(Math.max(0, passengerCount - selectedFares.length)).fill(0),
+          ]
+        : activeCoach
+          ? Array(passengerCount).fill(train.classes[activeCoach.coachClass].fareInr)
+          : Array(passengerCount).fill(0);
+
+    const breakdown = computeBookingFareBreakdown(perSeatFares);
     return {
-      base,
-      convenienceFee,
-      gst,
-      total: base + convenienceFee + gst,
+      base: breakdown.baseFareTotal,
+      convenienceFee: breakdown.convenienceFee,
+      gst: breakdown.gstInr,
+      total: breakdown.totalFareInr,
     };
   }, [selectedSeatIds, seatLookup, train.classes, activeCoach, passengerCount]);
 

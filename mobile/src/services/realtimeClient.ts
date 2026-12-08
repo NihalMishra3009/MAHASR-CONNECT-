@@ -1,13 +1,8 @@
+import { REALTIME_EVENT_CHANNEL, type RealtimeEventEnvelope } from '@pravaha/contracts';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../config/api';
 
-export interface RealtimeEnvelope {
-  eventType: string;
-  scheduleId?: number;
-  userId?: string;
-  timestamp: string;
-  payload: Record<string, unknown>;
-}
+export type RealtimeEnvelope = RealtimeEventEnvelope;
 
 type EventListener = (envelope: RealtimeEnvelope) => void;
 type ConnectionListener = (connected: boolean) => void;
@@ -61,7 +56,7 @@ class RealtimeClient {
       this.connectionListeners.forEach((cb) => cb(false));
     });
 
-    this.socket.on('mahsr:event', (envelope: RealtimeEnvelope) => {
+    this.socket.on(REALTIME_EVENT_CHANNEL, (envelope: RealtimeEnvelope) => {
       this.listeners.forEach((cb) => cb(envelope));
     });
   }

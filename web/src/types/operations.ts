@@ -1,14 +1,7 @@
-export type JourneyState =
-  | 'BOOKED'
-  | 'AT_STATION'
-  | 'BOARDING'
-  | 'ONBOARD'
-  | 'ARRIVING'
-  | 'COMPLETED'
-  | 'CANCELLED';
+import type { BoardingStatus, JourneyState, TrainPhase } from '@pravaha/contracts';
 
-export type BoardingStatus = 'NOT_STARTED' | 'OPEN' | 'COMPLETED';
-export type SimPhase = 'SCHEDULED' | 'BOARDING' | 'EN_ROUTE' | 'APPROACHING' | 'ARRIVED';
+export type { BoardingStatus, JourneyState };
+export type SimPhase = TrainPhase;
 
 export interface OperatorUser {
   id: string;

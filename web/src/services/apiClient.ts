@@ -28,7 +28,7 @@ export class ApiError extends Error {
   }
 }
 
-class OperationsApiClient {
+export class OperationsApiClient {
   private token: string | null = null;
   private onUnauthorized: (() => void) | null = null;
 

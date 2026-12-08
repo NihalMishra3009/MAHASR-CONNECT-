@@ -602,6 +602,24 @@ erDiagram
 - **Regression Tests Required:**
   - `backend`: Health probe failure simulation tests; AI RBAC boundary tests (user A cannot query user B's PNR/journey; mutation tool attempts rejected).
 
+### Implementation Progress & Actual Module Structure (Current State)
+
+- **Phase 0 (Completed — Commit `d6d41a3`):** Socket.IO JWT handshake and authorized rooms, authenticated/read-only `/api/tickets/validate`, production startup secret guards, `phone_verified` reset on phone updates, strict route/simulator parameter validation, `boardingGate` + server-side `/api/operations/analytics`, and mobile HTTP 401 session handling.
+- **Phase 1 (Implemented — Modular Monolith & Shared Contracts, Zero Schema Migration):**
+  - Created `packages/contracts/` (`@pravaha/contracts`) compiling dual CJS/ESM + `.d.ts` outputs (`dist/cjs/`, `dist/esm/`) plus `./schemas` entrypoints consumed across `backend/` (Node.js), `web/` (Vite ESM), and `mobile/` (Expo Metro via `mobile/metro.config.js` `watchFolders` + `unstable_enableSymlinks`).
+  - Extracted 7 active backend modules under `backend/src/modules/` with barrel `index.ts` facades, acyclic cross-module imports, and thin HTTP `*.routes.ts` controllers containing zero `db/pool` SQL calls:
+    - `identity-access/` (`auth.routes.ts`, `auth.service.ts`, `auth.repository.ts`, `firebaseAuth.ts`, `smsProvider.ts`)
+    - `corridor-catalog/` (`stations.routes.ts`, `trains.routes.ts`, `catalog.service.ts`, `catalog.repository.ts`)
+    - `reservation-ticketing/` (`bookings.routes.ts`, `tickets.routes.ts`, `reservation.service.ts`, `reservation.repository.ts`, `qrTicket.ts`) — includes single-query `json_agg` hydration for `GET /api/bookings` eliminating N+1 queries.
+    - `railway-operations/` (`operations.routes.ts`, `fleet.service.ts`, `platformDispatch.service.ts`, `gateControl.service.ts`, `opsRegistry.service.ts`, `announcements.service.ts`, `operations.repository.ts`)
+    - `virtual-railway-engine/` (`simulator.routes.ts`, `trainSimulator.ts`)
+    - `journey-lifecycle/` (`journeyState.ts`)
+    - `communication/` (`notifications.routes.ts`, `notification.service.ts`)
+  - Shared backend runtime infrastructure remains cleanly at `backend/src/{config,db,middleware,realtime,routes/docs.ts}`.
+  - Removed verified dead code (`vitest` devDependency from `backend/package.json`, unused `env.simulatorSpeedMultiplier` / `SIMULATOR_SPEED_MULTIPLIER`, duplicate `backend/src/types/domain.ts`, legacy flat route/service files, `"MAHSR Connect"` copy in simulator arrival notification) and honored `PREF_TOAST_ALERTS_KEY` inside `web/src/context/OperationsContext.tsx`.
+  - Added automated regression tests in `backend/src/__tests__/architecture_phase1.test.ts`, `web/src/__tests__/contracts_and_clients.test.ts`, and `mobile/src/__tests__/contracts_and_clients.test.ts`.
+  - **Deferred per Roadmap Scope:** DB schema migrations (`token_version`, `domain_outbox_events`, `train_runs`, segment seat-occupancy tables), `IRailwayDataProvider`, and Phases 2–5 feature modules remain scheduled for Phases 2+.
+
 ---
 
 ## 10. Architectural Risks & Mitigations

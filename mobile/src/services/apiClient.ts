@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/api';
+import { shouldTriggerUnauthorizedLogout } from './authGuard';
 import {
   AccessibilityPrefs,
   AppNotification,
@@ -42,16 +43,6 @@ class MahsrApiClient {
     this.onUnauthorized = handler;
   }
 
-  private isPublicAuthEndpoint(path: string): boolean {
-    return (
-      path.startsWith('/api/auth/login') ||
-      path.startsWith('/api/auth/register') ||
-      path.startsWith('/api/auth/guest') ||
-      path.startsWith('/api/auth/firebase-phone') ||
-      path.startsWith('/api/auth/otp/')
-    );
-  }
-
   private async request<T>(
     path: string,
     options: RequestInit = {}
@@ -80,7 +71,10 @@ class MahsrApiClient {
     }
 
     if (!res.ok) {
-      if (res.status === 401 && hadToken && !this.isPublicAuthEndpoint(path) && this.onUnauthorized) {
+      if (
+        shouldTriggerUnauthorizedLogout({ status: res.status, hadToken, path }) &&
+        this.onUnauthorized
+      ) {
         this.onUnauthorized();
       }
       throw new ApiError(

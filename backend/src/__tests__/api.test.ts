@@ -4,7 +4,7 @@ import request from 'supertest';
 import { createApp } from '../app';
 import { pool } from '../db/pool';
 import { seedDatabase } from '../db/seed';
-import { canTransitionJourneyState } from '../services/journeyState';
+import { canTransitionJourneyState } from '../modules/journey-lifecycle';
 
 const app = createApp();
 

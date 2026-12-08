@@ -1,3 +1,4 @@
+import { CORRIDOR_CONSTANTS } from '@pravaha/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BrowserQRCodeReader } from '@zxing/browser';
 import jsQR from 'jsqr';
@@ -442,7 +443,7 @@ export const QrScannerPage: React.FC = () => {
     e.preventDefault();
     const val = manualInput.trim();
     if (!val) return;
-    if (val.startsWith('MAHSR1.')) {
+    if (val.startsWith(CORRIDOR_CONSTANTS.qrTicketPrefix)) {
       scanMutation.mutate({ qrPayload: val });
     } else {
       scanMutation.mutate({ bookingRef: val });

@@ -1,3 +1,4 @@
+import { CORRIDOR_CONSTANTS } from '@pravaha/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRight, Radio, TrainFront } from 'lucide-react';
 import React, { useState } from 'react';
@@ -21,7 +22,7 @@ export const LiveTrackingPage: React.FC = () => {
   const selectedTrain =
     trains.find((t) => t.scheduleId === selectedScheduleId) ?? trains[0] ?? null;
 
-  const totalKm = stations[stations.length - 1]?.kmFromMumbai || 508.2;
+  const totalKm = stations[stations.length - 1]?.kmFromMumbai || CORRIDOR_CONSTANTS.totalDistanceKm;
 
   return (
     <>
@@ -64,7 +65,7 @@ export const LiveTrackingPage: React.FC = () => {
       <div className="card card-elevated">
         <div className="card-header">
           <span className="card-title">
-            Mumbai (BKC) ↔ Sabarmati Corridor ({stations.length} Official Stations • 508.2 km)
+            Mumbai (BKC) ↔ Sabarmati Corridor ({stations.length} Official Stations • {CORRIDOR_CONSTANTS.totalDistanceKm} km)
           </span>
           <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             Top Track: Northbound (MUM → SBR) • Bottom Track: Southbound (SBR → MUM)

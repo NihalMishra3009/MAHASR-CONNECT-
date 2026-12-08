@@ -1,3 +1,4 @@
+import { SIMULATOR_BOUNDS, SIMULATOR_SPEED_PRESETS } from '@pravaha/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -34,7 +35,7 @@ const SIM_TABS: Array<{ id: SimTab; label: string; icon: React.ComponentType<{ s
   { id: 'history', label: 'History', icon: History },
 ];
 
-const SPEED_PRESETS = [1, 10, 30, 60, 120, 240, 600] as const;
+const SPEED_PRESETS = SIMULATOR_SPEED_PRESETS;
 
 export const SimulatorPage: React.FC = () => {
   const { user, isWsConnected, recentLiveEvents, pushToast } = useOperations();
@@ -235,10 +236,14 @@ export const SimulatorPage: React.FC = () => {
     e.preventDefault();
     if (!selectedTrain) return;
     const sp = Math.round(Number(customSpeed));
-    if (!Number.isFinite(sp) || sp < 1 || sp > 600) {
+    if (
+      !Number.isFinite(sp) ||
+      sp < SIMULATOR_BOUNDS.minSpeedMultiplier ||
+      sp > SIMULATOR_BOUNDS.maxSpeedMultiplier
+    ) {
       pushToast({
         title: 'Invalid Speed Multiplier',
-        description: 'Backend accepts integer multipliers between 1× and 600×.',
+        description: `Backend accepts integer multipliers between ${SIMULATOR_BOUNDS.minSpeedMultiplier}× and ${SIMULATOR_BOUNDS.maxSpeedMultiplier}×.`,
         variant: 'warning',
       });
       return;
@@ -674,8 +679,8 @@ export const SimulatorPage: React.FC = () => {
                     <input
                       id="sc-delay-min"
                       type="number"
-                      min={1}
-                      max={180}
+                      min={SIMULATOR_BOUNDS.minDelayMinutes}
+                      max={SIMULATOR_BOUNDS.maxDelayMinutes}
                       className="input"
                       value={delayMinutes}
                       onChange={(e) => setDelayMinutes(Number(e.target.value))}
@@ -697,7 +702,11 @@ export const SimulatorPage: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-warning"
-                  disabled={simMut.isPending || delayMinutes < 1 || delayMinutes > 180}
+                  disabled={
+                    simMut.isPending ||
+                    delayMinutes < SIMULATOR_BOUNDS.minDelayMinutes ||
+                    delayMinutes > SIMULATOR_BOUNDS.maxDelayMinutes
+                  }
                   onClick={() =>
                     simMut.mutate(async () => {
                       await opsApi.triggerDelay(selectedTrain.scheduleId, delayMinutes, delayReason);
@@ -872,8 +881,8 @@ export const SimulatorPage: React.FC = () => {
                     <input
                       id="clock-custom-speed"
                       type="number"
-                      min={1}
-                      max={600}
+                      min={SIMULATOR_BOUNDS.minSpeedMultiplier}
+                      max={SIMULATOR_BOUNDS.maxSpeedMultiplier}
                       className="input"
                       value={customSpeed}
                       onChange={(e) => setCustomSpeed(e.target.value)}

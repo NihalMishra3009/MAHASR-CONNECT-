@@ -5,7 +5,7 @@ import { pool } from './db/pool';
 import { runMigrations } from './db/migrate';
 import { seedDatabase } from './db/seed';
 import { initSocketServer } from './realtime/socketServer';
-import { trainSimulator } from './services/trainSimulator';
+import { trainSimulator } from './modules/virtual-railway-engine';
 
 async function bootstrap() {
   assertSecureProductionConfig();

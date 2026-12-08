@@ -4,6 +4,8 @@
   "private": true,
   "description": "MAHSR Connect — Integrated Digital Passenger Platform for Mumbai-Ahmedabad High-Speed Rail",
   "scripts": {
+    "build:contracts": "npm --prefix packages/contracts run build",
+    "typecheck:contracts": "npm --prefix packages/contracts run typecheck",
     "dev:backend": "npm --prefix backend run dev",
     "build:backend": "npm --prefix backend run build",
     "start:backend": "npm --prefix backend run start",

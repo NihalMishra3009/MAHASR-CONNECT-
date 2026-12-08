@@ -15,10 +15,6 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET || DEFAULT_JWT_SECRET,
   qrSigningSecret:
     process.env.QR_SIGNING_SECRET || DEFAULT_QR_SIGNING_SECRET,
-  simulatorSpeedMultiplier: parseInt(
-    process.env.SIMULATOR_SPEED_MULTIPLIER || '120',
-    10
-  ),
   simulatorTickMs: parseInt(process.env.SIMULATOR_TICK_MS || '2000', 10),
   twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
   twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',

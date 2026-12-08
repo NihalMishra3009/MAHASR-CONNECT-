@@ -11,6 +11,7 @@ import { opsRealtime, RealtimeEventEnvelope } from '../services/realtimeClient';
 import { OperatorUser, Station } from '../types/operations';
 
 const TOKEN_STORAGE_KEY = 'mahsr_ops_token';
+export const PREF_TOAST_ALERTS_KEY = 'mahsr_ops_pref_toast_alerts';
 
 export interface ToastMessage {
   id: string;
@@ -33,7 +34,7 @@ interface OperationsContextValue {
   isStale: boolean;
   toasts: ToastMessage[];
   recentLiveEvents: RealtimeEventEnvelope[];
-  pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
+  pushToast: (toast: Omit<ToastMessage, 'id'>, options?: { force?: boolean }) => void;
   dismissToast: (id: string) => void;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
@@ -53,13 +54,25 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [recentLiveEvents, setRecentLiveEvents] = useState<RealtimeEventEnvelope[]>([]);
 
-  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  }, []);
+  const pushToast = useCallback(
+    (toast: Omit<ToastMessage, 'id'>, options?: { force?: boolean }) => {
+      if (!options?.force && toast.variant !== 'error') {
+        try {
+          if (localStorage.getItem(PREF_TOAST_ALERTS_KEY) === 'false') {
+            return;
+          }
+        } catch {
+          // ignore storage failure
+        }
+      }
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4500);
+    },
+    []
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));

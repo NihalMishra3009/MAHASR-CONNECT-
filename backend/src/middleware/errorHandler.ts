@@ -1,6 +1,16 @@
 import { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { JourneyTransitionError } from '../services/journeyState';
+import { JourneyTransitionError } from '../modules/journey-lifecycle';
+
+function isZodError(err: unknown): err is ZodError {
+  return (
+    err instanceof ZodError ||
+    (Boolean(err) &&
+      typeof err === 'object' &&
+      (err as { name?: string }).name === 'ZodError' &&
+      Array.isArray((err as { issues?: unknown[] }).issues))
+  );
+}
 
 export function errorHandler(
   err: Error,
@@ -8,10 +18,10 @@ export function errorHandler(
   res: Response,
   _next: NextFunction
 ): void {
-  if (err instanceof ZodError) {
+  if (isZodError(err)) {
     res.status(400).json({
       error: 'Validation failed',
-      details: err.errors.map((e) => ({
+      details: err.issues.map((e) => ({
         path: e.path.join('.'),
         message: e.message,
       })),

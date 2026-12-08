@@ -1,0 +1,203 @@
+import { z } from 'zod';
+import { SIMULATOR_BOUNDS } from './corridor.js';
+
+// Auth & Preferences Schemas
+export const registerSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+  fullName: z.string().min(2).max(120),
+  phone: z.string().min(6).max(20).optional(),
+  preferredLanguage: z.enum(['en', 'hi', 'gu', 'mr']).optional(),
+});
+
+export const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+});
+
+export const guestSchema = z.object({
+  fullName: z.string().min(2).max(80).optional(),
+  preferredLanguage: z.enum(['en', 'hi', 'gu', 'mr']).optional(),
+});
+
+export const preferencesSchema = z.object({
+  fullName: z.string().min(2).max(120).optional(),
+  phone: z.string().max(30).optional(),
+  preferredLanguage: z.enum(['en', 'hi', 'gu', 'mr']).optional(),
+  notificationPrefs: z
+    .object({
+      departureReminder: z.boolean(),
+      boardingAlerts: z.boolean(),
+      platformChanges: z.boolean(),
+      delayAlerts: z.boolean(),
+      arrivalAlerts: z.boolean(),
+    })
+    .partial()
+    .optional(),
+  accessibilityPrefs: z
+    .object({
+      wheelchairAssistance: z.boolean(),
+      stepFreeRouteOnly: z.boolean(),
+      visualHighContrast: z.boolean(),
+      audioGuidance: z.boolean(),
+    })
+    .partial()
+    .optional(),
+});
+
+export const otpRequestSchema = z.object({
+  phone: z.string().min(8).max(24),
+});
+
+export const otpVerifySchema = z.object({
+  phone: z.string().min(8).max(24),
+  otp: z.string().regex(/^\d{6}$/, 'OTP must be a 6-digit code'),
+  fullName: z.string().min(2).max(120).optional(),
+  preferredLanguage: z.enum(['en', 'hi', 'gu', 'mr']).optional(),
+});
+
+export const firebasePhoneSchema = z.object({
+  idToken: z.string().min(20),
+  fullName: z.string().min(2).max(120).optional(),
+  preferredLanguage: z.enum(['en', 'hi', 'gu', 'mr']).optional(),
+});
+
+// Corridor Search Schemas
+export const searchQuerySchema = z.object({
+  from: z.string().min(2).max(10),
+  to: z.string().min(2).max(10),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  passengers: z.coerce.number().int().min(1).max(6).default(1),
+  serviceType: z.enum(['ALL', 'LIMITED_STOP', 'ALL_STOP', 'EXPRESS_SHUTTLE']).optional(),
+});
+
+// Reservation & Ticketing Schemas
+export const lockSeatsSchema = z.object({
+  scheduleId: z.number().int().positive(),
+  travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  seatIds: z.array(z.number().int().positive()).min(1).max(6),
+});
+
+export const createBookingSchema = z.object({
+  scheduleId: z.number().int().positive(),
+  originCode: z.string().min(2).max(10),
+  destinationCode: z.string().min(2).max(10),
+  travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  coachClass: z.enum(['BUSINESS', 'EXECUTIVE', 'STANDARD']),
+  passengers: z
+    .array(
+      z.object({
+        fullName: z.string().min(2).max(120),
+        age: z.number().int().min(1).max(120),
+        gender: z.enum(['MALE', 'FEMALE', 'OTHER']),
+        idType: z.enum(['AADHAAR', 'PASSPORT', 'PAN', 'DRIVING_LICENSE']).default('AADHAAR'),
+        idLast4: z.string().regex(/^\d{4}$/).default('0000'),
+        seatId: z.number().int().positive(),
+        accessibilityNeed: z.boolean().default(false),
+      })
+    )
+    .min(1)
+    .max(6),
+});
+
+export const assistanceSchema = z.object({
+  note: z.string().trim().min(1).max(240).optional(),
+});
+
+export const validateTicketSchema = z.object({
+  qrPayload: z.string().min(10),
+});
+
+// Operations & Simulator Schemas
+export const platformAssignSchema = z.object({
+  scheduleId: z.number().int().positive(),
+  stationCode: z.string().min(2).max(10),
+  newPlatform: z.number().int().min(1).max(6),
+  newGate: z.string().max(24).optional(),
+});
+
+export const gateScanSchema = z
+  .object({
+    qrPayload: z.string().optional(),
+    bookingRef: z.string().optional(),
+    expectedScheduleId: z.number().int().positive().optional(),
+    gateId: z.string().max(30).optional(),
+    autoOpenBoarding: z.boolean().optional(),
+  })
+  .refine((v) => Boolean(v.qrPayload?.trim() || v.bookingRef?.trim()), {
+    message: 'Provide either a QR ticket payload or a booking reference',
+  });
+
+export const announcementSchema = z
+  .object({
+    title: z.string().min(3).max(160),
+    message: z.string().min(5).max(800),
+    announcementType: z.enum([
+      'PLATFORM_CHANGED',
+      'TRAIN_DELAYED',
+      'BOARDING_STARTED',
+      'BOARDING_GATE',
+      'TRAIN_CANCELLED',
+      'DESTINATION_APPROACHING',
+      'GENERAL',
+    ]),
+    scheduleId: z.number().int().positive().nullable().optional(),
+    stationCode: z.string().max(10).nullable().optional(),
+    targetAudience: z.enum([
+      'TRAIN_PASSENGERS',
+      'STATION_PASSENGERS',
+      'PLATFORM_AFFECTED',
+      'DELAY_AFFECTED',
+    ]),
+    priority: z.enum(['NORMAL', 'HIGH', 'CRITICAL']).default('NORMAL'),
+  })
+  .refine(
+    (v) => {
+      if (v.targetAudience === 'TRAIN_PASSENGERS') return Boolean(v.scheduleId);
+      if (v.targetAudience === 'STATION_PASSENGERS') return Boolean(v.stationCode);
+      if (v.targetAudience === 'PLATFORM_AFFECTED') return Boolean(v.scheduleId || v.stationCode);
+      return true;
+    },
+    { message: 'Targeted announcement requires matching train or station selection' }
+  );
+
+export const simulatorStartSchema = z
+  .object({
+    speedMultiplier: z
+      .number()
+      .int()
+      .min(SIMULATOR_BOUNDS.minSpeedMultiplier)
+      .max(SIMULATOR_BOUNDS.maxSpeedMultiplier)
+      .optional(),
+  })
+  .optional()
+  .default({});
+
+export const simulatorSpeedSchema = z.object({
+  speedMultiplier: z
+    .number()
+    .int()
+    .min(SIMULATOR_BOUNDS.minSpeedMultiplier)
+    .max(SIMULATOR_BOUNDS.maxSpeedMultiplier),
+});
+
+export const simulatorDelaySchema = z.object({
+  delayMinutes: z
+    .number()
+    .int()
+    .min(SIMULATOR_BOUNDS.minDelayMinutes)
+    .max(SIMULATOR_BOUNDS.maxDelayMinutes),
+  reason: z.string().trim().max(180).optional(),
+});
+
+export const simulatorPlatformChangeSchema = z.object({
+  newPlatform: z.number().int().min(1).max(6),
+  newGate: z.string().trim().max(20).optional(),
+});
+
+export const simulatorAdvanceSchema = z.object({
+  deltaSimMinutes: z
+    .number()
+    .min(SIMULATOR_BOUNDS.minAdvanceMinutes)
+    .max(SIMULATOR_BOUNDS.maxAdvanceMinutes),
+});

@@ -4,15 +4,13 @@ import helmet from 'helmet';
 import { env } from './config/env';
 import { pool } from './db/pool';
 import { errorHandler } from './middleware/errorHandler';
-import authRoutes from './routes/auth';
-import bookingsRoutes from './routes/bookings';
+import { authRouter } from './modules/identity-access';
+import { notificationsRouter } from './modules/communication';
 import docsRoutes from './routes/docs';
-import notificationsRoutes from './routes/notifications';
-import operationsRoutes from './routes/operations';
-import simulatorRoutes from './routes/simulator';
-import stationsRoutes from './routes/stations';
-import ticketsRoutes from './routes/tickets';
-import trainsRoutes from './routes/trains';
+import operationsRoutes from './modules/railway-operations/operations.routes';
+import { simulatorRouter } from './modules/virtual-railway-engine';
+import { stationsRouter, trainsRouter } from './modules/corridor-catalog';
+import { bookingsRouter, ticketsRouter } from './modules/reservation-ticketing';
 
 export function createApp() {
   const app = express();
@@ -45,14 +43,14 @@ export function createApp() {
   });
 
   app.use('/api/docs', docsRoutes);
-  app.use('/api/auth', authRoutes);
-  app.use('/api/stations', stationsRoutes);
-  app.use('/api/trains', trainsRoutes);
-  app.use('/api/bookings', bookingsRoutes);
-  app.use('/api/tickets', ticketsRoutes);
-  app.use('/api/notifications', notificationsRoutes);
+  app.use('/api/auth', authRouter);
+  app.use('/api/stations', stationsRouter);
+  app.use('/api/trains', trainsRouter);
+  app.use('/api/bookings', bookingsRouter);
+  app.use('/api/tickets', ticketsRouter);
+  app.use('/api/notifications', notificationsRouter);
   app.use('/api/operations', operationsRoutes);
-  app.use('/api/simulator', simulatorRoutes);
+  app.use('/api/simulator', simulatorRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint not found' });

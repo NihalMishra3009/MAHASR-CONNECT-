@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { COACH_ORDER } from '@pravaha/contracts';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
@@ -20,8 +21,6 @@ import { BookingDetail } from '../types/models';
 
 type BoardingRoute = RouteProp<RootStackParamList, 'PlatformBoarding'>;
 type BoardingNav = NativeStackNavigationProp<RootStackParamList, 'PlatformBoarding'>;
-
-const COACH_ORDER = ['B1', 'E1', 'E2', 'C1', 'C2', 'C3'];
 
 export const PlatformBoardingScreen: React.FC = () => {
   const { t } = useTranslation();

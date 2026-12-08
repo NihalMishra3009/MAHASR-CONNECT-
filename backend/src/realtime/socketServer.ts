@@ -2,7 +2,7 @@ import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { env } from '../config/env';
 import { AuthPayload, verifyAuthToken } from '../middleware/auth';
-import { RealtimeEventType } from '../types/domain';
+import { RealtimeEventType } from '@pravaha/contracts';
 
 let io: SocketIOServer | null = null;
 

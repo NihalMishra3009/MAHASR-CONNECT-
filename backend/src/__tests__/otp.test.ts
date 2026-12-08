@@ -6,7 +6,7 @@ import { createApp } from '../app';
 import { pool, query } from '../db/pool';
 import { runMigrations } from '../db/migrate';
 import { errorHandler } from '../middleware/errorHandler';
-import { createAuthRouter } from '../routes/auth';
+import { createAuthRouter } from '../modules/identity-access';
 
 const realApp = createApp();
 
