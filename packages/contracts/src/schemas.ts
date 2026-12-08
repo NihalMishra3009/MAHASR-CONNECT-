@@ -76,6 +76,9 @@ export const lockSeatsSchema = z.object({
   scheduleId: z.number().int().positive(),
   travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   seatIds: z.array(z.number().int().positive()).min(1).max(6),
+  originCode: z.string().min(2).max(10).optional(),
+  destinationCode: z.string().min(2).max(10).optional(),
+  runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
 });
 
 export const createBookingSchema = z.object({
@@ -84,6 +87,8 @@ export const createBookingSchema = z.object({
   destinationCode: z.string().min(2).max(10),
   travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   coachClass: z.enum(['BUSINESS', 'EXECUTIVE', 'STANDARD']),
+  idempotencyKey: z.string().trim().min(4).max(120).optional(),
+  runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
   passengers: z
     .array(
       z.object({
@@ -114,6 +119,9 @@ export const platformAssignSchema = z.object({
   stationCode: z.string().min(2).max(10),
   newPlatform: z.number().int().min(1).max(6),
   newGate: z.string().max(24).optional(),
+  runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+  trainRunId: z.number().int().positive().optional(),
 });
 
 export const gateScanSchema = z
@@ -122,6 +130,7 @@ export const gateScanSchema = z
     bookingRef: z.string().optional(),
     expectedScheduleId: z.number().int().positive().optional(),
     gateId: z.string().max(30).optional(),
+    gateStationCode: z.string().min(2).max(10).optional(),
     autoOpenBoarding: z.boolean().optional(),
   })
   .refine((v) => Boolean(v.qrPayload?.trim() || v.bookingRef?.trim()), {
@@ -169,6 +178,18 @@ export const simulatorStartSchema = z
       .min(SIMULATOR_BOUNDS.minSpeedMultiplier)
       .max(SIMULATOR_BOUNDS.maxSpeedMultiplier)
       .optional(),
+    runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+    trainRunId: z.number().int().positive().optional(),
+  })
+  .optional()
+  .default({});
+
+export const simulatorRunScopeSchema = z
+  .object({
+    runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+    trainRunId: z.number().int().positive().optional(),
   })
   .optional()
   .default({});
@@ -179,6 +200,9 @@ export const simulatorSpeedSchema = z.object({
     .int()
     .min(SIMULATOR_BOUNDS.minSpeedMultiplier)
     .max(SIMULATOR_BOUNDS.maxSpeedMultiplier),
+  runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+  trainRunId: z.number().int().positive().optional(),
 });
 
 export const simulatorDelaySchema = z.object({
@@ -188,11 +212,18 @@ export const simulatorDelaySchema = z.object({
     .min(SIMULATOR_BOUNDS.minDelayMinutes)
     .max(SIMULATOR_BOUNDS.maxDelayMinutes),
   reason: z.string().trim().max(180).optional(),
+  runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+  trainRunId: z.number().int().positive().optional(),
 });
 
 export const simulatorPlatformChangeSchema = z.object({
   newPlatform: z.number().int().min(1).max(6),
   newGate: z.string().trim().max(20).optional(),
+  stationCode: z.string().min(2).max(10).optional(),
+  runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+  trainRunId: z.number().int().positive().optional(),
 });
 
 export const simulatorAdvanceSchema = z.object({
@@ -200,4 +231,39 @@ export const simulatorAdvanceSchema = z.object({
     .number()
     .min(SIMULATOR_BOUNDS.minAdvanceMinutes)
     .max(SIMULATOR_BOUNDS.maxAdvanceMinutes),
+  runDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
+  trainRunId: z.number().int().positive().optional(),
 });
+
+export const simulationClockStartSchema = z
+  .object({
+    environment: z.enum(['LIVE', 'SANDBOX']).default('SANDBOX'),
+    activeRunDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    speedMultiplier: z
+      .number()
+      .int()
+      .min(SIMULATOR_BOUNDS.minSpeedMultiplier)
+      .max(SIMULATOR_BOUNDS.maxSpeedMultiplier)
+      .optional(),
+    simMinutesSinceMidnight: z.number().min(0).max(1439).optional(),
+  })
+  .optional()
+  .default({ environment: 'SANDBOX' });
+
+export const simulationClockAdvanceSchema = z.object({
+  environment: z.enum(['LIVE', 'SANDBOX']).default('SANDBOX'),
+  deltaSimMinutes: z
+    .number()
+    .min(SIMULATOR_BOUNDS.minAdvanceMinutes)
+    .max(SIMULATOR_BOUNDS.maxAdvanceMinutes),
+});
+
+export const simulationClockResetSchema = z
+  .object({
+    environment: z.enum(['LIVE', 'SANDBOX']).default('SANDBOX'),
+    activeRunDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    simMinutesSinceMidnight: z.number().min(0).max(1439).optional(),
+  })
+  .optional()
+  .default({ environment: 'SANDBOX' });

@@ -1,12 +1,24 @@
-import { trainSimulator } from '../virtual-railway-engine';
+import { RunMode } from '@pravaha/contracts';
+import { getRailwayDataProvider } from '../../providers/railway';
+import { getEnvironmentActiveDate } from '../virtual-railway-engine';
 import { operationsRepository } from './operations.repository';
 
 export class FleetService {
-  async getOverview() {
+  async getOverview(rawDate?: string, rawRunMode?: RunMode) {
+    const runMode: RunMode = rawRunMode === 'SANDBOX' ? 'SANDBOX' : 'LIVE';
+    const runDate =
+      rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : await getEnvironmentActiveDate(runMode);
+    await getRailwayDataProvider().listRunsForDate(runDate, runMode);
+
     const { trainsRes, bookingsStatsRes, platformsSummaryRes, eventsRes } =
-      await operationsRepository.fetchOverviewRows();
+      await operationsRepository.fetchOverviewRows(runDate, runMode);
 
     const trains = trainsRes.rows.map((r) => ({
+      trainRunId: r.train_run_id ? parseInt(String(r.train_run_id), 10) : undefined,
+      runDate,
+      runMode,
       scheduleId: r.schedule_id,
       trainId: r.train_id,
       trainNumber: r.train_number,
@@ -23,8 +35,18 @@ export class FleetService {
       assignedPlatform: r.active_platform ?? r.origin_platform ?? 1,
       boardingGate: r.origin_gate,
       simulation: {
+        trainRunId: r.train_run_id ? parseInt(String(r.train_run_id), 10) : undefined,
+        runDate,
+        runMode,
+        telemetrySource: (r.telemetry_source as 'VIRTUAL_ENGINE' | 'EXTERNAL_FEED') ?? 'VIRTUAL_ENGINE',
+        isSimulated: true,
+        scheduleId: r.schedule_id,
+        trainId: r.train_id,
+        trainNumber: r.train_number,
+        trainName: r.train_name,
         isRunning: Boolean(r.is_running),
         speedMultiplier: r.speed_multiplier ?? 120,
+        elapsedSimMinutes: 0,
         progressRatio: Number(r.progress_ratio ?? 0),
         currentKm: Number(r.current_km ?? 0),
         currentSpeedKmh: r.current_speed_kmh ?? 0,
@@ -103,9 +125,19 @@ export class FleetService {
     };
   }
 
-  async listTrains() {
-    const rows = await operationsRepository.fetchTrainsSummaryRows();
+  async listTrains(rawDate?: string, rawRunMode?: RunMode) {
+    const runMode: RunMode = rawRunMode === 'SANDBOX' ? 'SANDBOX' : 'LIVE';
+    const runDate =
+      rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : await getEnvironmentActiveDate(runMode);
+    await getRailwayDataProvider().listRunsForDate(runDate, runMode);
+
+    const rows = await operationsRepository.fetchTrainsSummaryRows(runDate, runMode);
     return rows.map((r) => ({
+      trainRunId: r.train_run_id ? parseInt(String(r.train_run_id), 10) : undefined,
+      runDate,
+      runMode,
       scheduleId: r.schedule_id,
       trainId: r.train_id,
       trainNumber: r.train_number,
@@ -126,33 +158,42 @@ export class FleetService {
       stopsCount: parseInt(r.stops_count, 10),
       bookingCount: parseInt(r.booking_count, 10),
       simulation: {
+        trainRunId: r.train_run_id ? parseInt(String(r.train_run_id), 10) : undefined,
+        runDate,
+        runMode,
+        telemetrySource: (r.telemetry_source as 'VIRTUAL_ENGINE' | 'EXTERNAL_FEED') ?? 'VIRTUAL_ENGINE',
+        isSimulated: true,
         scheduleId: r.schedule_id,
         trainId: r.train_id,
         trainNumber: r.train_number,
         trainName: r.train_name,
-        isRunning: r.is_running,
-        speedMultiplier: r.speed_multiplier,
-        elapsedSimMinutes: Number(r.elapsed_sim_minutes),
-        progressRatio: Number(r.progress_ratio),
-        currentKm: Number(r.current_km),
-        currentSpeedKmh: r.current_speed_kmh,
+        isRunning: Boolean(r.is_running),
+        speedMultiplier: r.speed_multiplier ?? 120,
+        elapsedSimMinutes: Number(r.elapsed_sim_minutes ?? 0),
+        progressRatio: Number(r.progress_ratio ?? 0),
+        currentKm: Number(r.current_km ?? 0),
+        currentSpeedKmh: r.current_speed_kmh ?? 0,
         currentStationCode: r.current_station_code,
         nextStationCode: r.next_station_code,
-        etaNextStationMin: Number(r.eta_next_station_min),
-        etaDestinationMin: Number(r.eta_destination_min),
-        delayMinutes: r.delay_minutes,
-        activePlatform: r.active_platform,
-        boardingStatus: r.boarding_status,
-        phase: r.phase,
-        updatedAt: r.sim_updated_at?.toISOString(),
+        etaNextStationMin: Number(r.eta_next_station_min ?? 0),
+        etaDestinationMin: Number(r.eta_destination_min ?? r.duration_minutes),
+        delayMinutes: r.delay_minutes ?? 0,
+        activePlatform: r.active_platform ?? 1,
+        boardingStatus: r.boarding_status ?? 'NOT_STARTED',
+        phase: r.phase ?? 'SCHEDULED',
+        updatedAt: r.sim_updated_at?.toISOString() ?? new Date().toISOString(),
       },
     }));
   }
 
-  async getTrainDetail(scheduleId: number) {
+  async getTrainDetail(scheduleId: number, rawDate?: string, rawRunMode?: RunMode) {
     const detail = await operationsRepository.fetchScheduleDetail(scheduleId);
     if (!detail) return null;
-    const simulation = await trainSimulator.getSnapshot(scheduleId);
+    const simulation = await getRailwayDataProvider().getRunSnapshotBySchedule(
+      scheduleId,
+      rawDate,
+      rawRunMode ?? 'LIVE'
+    );
     const { schedule: s, stops, coaches, bookingStats, events } = detail;
 
     const stateCounts: Record<string, number> = {};

@@ -620,6 +620,24 @@ erDiagram
   - Added automated regression tests in `backend/src/__tests__/architecture_phase1.test.ts`, `web/src/__tests__/contracts_and_clients.test.ts`, and `mobile/src/__tests__/contracts_and_clients.test.ts`.
   - **Deferred per Roadmap Scope:** DB schema migrations (`token_version`, `domain_outbox_events`, `train_runs`, segment seat-occupancy tables), `IRailwayDataProvider`, and Phases 2–5 feature modules remain scheduled for Phases 2+.
 
+- **Phase 2 (Implemented — Core Railway Infrastructure, Concurrency & Virtual Railway Engine v2):**
+  - Applied [004_phase2_core_infrastructure.sql](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/db/migrations/004_phase2_core_infrastructure.sql) and updated [seed.ts](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/db/seed.ts), introducing:
+    - Authoritative environment clocks (`simulation_clock` for `'LIVE'` and `'SANDBOX'`), date/mode-specific `train_runs` and `train_run_stops` (with non-destructive backfill of all existing bookings, locks, and events).
+    - Segment-level occupancy and unified locking tables (`booking_seat_segments` and `seat_lock_segments` with `PRIMARY KEY (train_run_id, seat_id, segment_index)`) + `bookings.idempotency_key` partial unique index and `idempotency_payload_hash` (`409` on key reuse with modified payload).
+    - Durable transactional outbox (`domain_outbox_events` with `dispatch_seq` commit-ordered replay cursor + `pg_notify`) and idempotent consumer tracking (`processed_domain_events`).
+  - **Concurrency Control (`reservation-ticketing`, `corridor-catalog`, `db/pool.ts`):**
+    - Unified locking order (`train_runs FOR UPDATE` -> expired lock purge -> deterministic `seats ORDER BY id ASC FOR UPDATE` -> `bookings FOR UPDATE` on cancel) across locks, confirmations, expirations, and cancellations via `withTransactionRetry` (deadlock retry + HTTP `409` uniqueness conflict handling).
+    - Non-overlapping segments share seats concurrently, overlapping segments collide in PostgreSQL constraints, temporary locks convert atomically into bookings without holding long DB transactions, and booking cancellations release `booking_seat_segments`.
+  - **Reliable Event Architecture (`backend/src/realtime/`):**
+    - Implemented [domainEventBus.ts](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/realtime/domainEventBus.ts), [outbox.ts](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/realtime/outbox.ts) (`OutboxDispatcher` using `LISTEN/NOTIFY` + `FOR UPDATE SKIP LOCKED`, bounded exponential backoff retries, `DEAD_LETTER`), and authorized replay endpoint `/api/realtime/events` (`afterSeq` recovery ordered by `dispatch_seq` so retried out-of-sequence events remain replayable while enforcing JWT room boundaries).
+    - Eliminated pre-commit business Socket.IO emissions across notifications, bookings, gate scans, announcements, and railway engine mutations; separated ephemeral telemetry (`emitScheduleTelemetry`) from durable outbox events.
+  - **Virtual Railway Engine v2 & Replaceable Provider Seam:**
+    - Implemented `IRailwayDataProvider`, `VirtualRailwayProvider`, and `LiveFeedProviderStub` under `backend/src/providers/railway/`.
+    - Refactored [trainSimulator.ts](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/modules/virtual-railway-engine/trainSimulator.ts) to manage centralized environment clocks, simultaneous multi-run execution, stop-level delay propagation, non-skipping sub-step arrival/departure milestones, run-specific platform overrides, and isolated `SANDBOX` resets with **zero** direct mutations to `bookings`, `tickets`, or `notifications`.
+    - Decoupled passenger state reactions into idempotent [journeySubscribers.ts](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/modules/journey-lifecycle/journeySubscribers.ts) (stop-specific destination approach/completion) and updated [gateControl.service.ts](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/modules/railway-operations/gateControl.service.ts) to enforce origin station matching and per-stop boarding windows.
+  - **Client Alignment & Verification:** Updated `web/` and `mobile/` clients for segment seat queries, idempotent booking confirmation, replay cursor tracking on reconnect, and `trainRunId`/`telemetrySource` awareness; verified via [phase2_infrastructure.test.ts](file:///e:/Hackathons/NavUtkarsh/MAHASR-CONNECT-/backend/src/__tests__/phase2_infrastructure.test.ts).
+  - **Deferred per Roadmap Scope:** Journey Orchestration Engine, Dynamic Station Navigation, Journey Recovery, Offline Mobile Mutation Queue, and Expiring Share Links remain scheduled for Phases 3–4.
+
 ---
 
 ## 10. Architectural Risks & Mitigations

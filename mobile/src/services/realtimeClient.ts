@@ -14,6 +14,7 @@ class RealtimeClient {
   private subscribedSchedules = new Set<number>();
   private currentToken: string | null = null;
   private isConnected = false;
+  private lastEventSeq = 0;
 
   connect(token: string | null) {
     if (!token) {
@@ -57,6 +58,9 @@ class RealtimeClient {
     });
 
     this.socket.on(REALTIME_EVENT_CHANNEL, (envelope: RealtimeEnvelope) => {
+      if (typeof envelope.eventSeq === 'number' && envelope.eventSeq > this.lastEventSeq) {
+        this.lastEventSeq = envelope.eventSeq;
+      }
       this.listeners.forEach((cb) => cb(envelope));
     });
   }
@@ -98,6 +102,16 @@ class RealtimeClient {
     return () => {
       this.connectionListeners.delete(cb);
     };
+  }
+
+  getLastEventSeq(): number {
+    return this.lastEventSeq;
+  }
+
+  advanceEventSeq(seq: number) {
+    if (seq > this.lastEventSeq) {
+      this.lastEventSeq = seq;
+    }
   }
 
   getConnected(): boolean {

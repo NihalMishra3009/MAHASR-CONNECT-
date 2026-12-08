@@ -1,4 +1,4 @@
-import { CoachClass } from '@pravaha/contracts';
+import { CoachClass, RunMode } from '@pravaha/contracts';
 import { PoolClient } from 'pg';
 import { query } from '../../db/pool';
 
@@ -7,8 +7,11 @@ export interface HydratedBookingRow {
   booking_ref: string;
   user_id: string;
   schedule_id: number;
+  train_run_id: number | null;
   origin_station_id: number;
   destination_station_id: number;
+  origin_stop_sequence: number | null;
+  destination_stop_sequence: number | null;
   travel_date: string | Date;
   coach_class: CoachClass;
   journey_state: string;
@@ -27,6 +30,7 @@ export interface HydratedBookingRow {
   train_name: string;
   service_type: string;
   direction: string;
+  run_mode: RunMode | null;
   origin_code: string;
   origin_name: string;
   origin_city: string;
@@ -47,10 +51,18 @@ export interface HydratedBookingRow {
   journey_history: Array<Record<string, unknown>> | null;
 }
 
+export interface LockedSeatInfo {
+  seat_id: number;
+  coach_code: string;
+  coach_class: CoachClass;
+  seat_number: string;
+}
+
 const BOOKING_AGGREGATE_SQL = `
   SELECT
     b.*,
     t.id as train_id, t.train_number, t.train_name, t.service_type, t.direction,
+    tr.run_mode,
     orig.code as origin_code, orig.name as origin_name, orig.city as origin_city,
     dest.code as destination_code, dest.name as destination_name, dest.city as destination_city,
     ts_from.scheduled_departure as departure_time,
@@ -98,6 +110,7 @@ const BOOKING_AGGREGATE_SQL = `
   FROM bookings b
   JOIN schedules s ON s.id = b.schedule_id
   JOIN trains t ON t.id = s.train_id
+  LEFT JOIN train_runs tr ON tr.id = b.train_run_id
   JOIN stations orig ON orig.id = b.origin_station_id
   JOIN stations dest ON dest.id = b.destination_station_id
   JOIN train_stops ts_from ON ts_from.schedule_id = b.schedule_id AND ts_from.station_id = b.origin_station_id
@@ -125,70 +138,272 @@ export class ReservationRepository {
     return res.rowCount ? res.rows[0] : null;
   }
 
+  async findExistingBookingByIdempotency(
+    client: PoolClient,
+    userId: string,
+    idempotencyKey: string
+  ): Promise<{ id: string; idempotency_payload_hash: string | null } | null> {
+    const res = await client.query<{ id: string; idempotency_payload_hash: string | null }>(
+      `SELECT id, idempotency_payload_hash FROM bookings WHERE user_id = $1 AND idempotency_key = $2 LIMIT 1`,
+      [userId, idempotencyKey]
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async resolveRunSegmentBounds(
+    client: PoolClient,
+    trainRunId: number,
+    originCode?: string,
+    destinationCode?: string
+  ): Promise<{
+    fromSeq: number;
+    toSeq: number;
+    fromStationId: number;
+    toStationId: number;
+    assignedPlatform: number;
+    assignedGate: string;
+    boardingWindowStatus: string;
+    fromDistanceKm: number;
+    toDistanceKm: number;
+  }> {
+    if (originCode && destinationCode) {
+      const res = await client.query<{
+        station_id: number;
+        code: string;
+        stop_sequence: number;
+        assigned_platform: number;
+        assigned_gate: string;
+        boarding_window_status: string;
+        distance_km: string;
+      }>(
+        `SELECT trs.station_id, st.code, trs.stop_sequence, trs.assigned_platform, trs.assigned_gate,
+                trs.boarding_window_status, trs.distance_km
+         FROM train_run_stops trs
+         JOIN stations st ON st.id = trs.station_id
+         WHERE trs.train_run_id = $1 AND st.code IN ($2, $3)`,
+        [trainRunId, originCode.toUpperCase(), destinationCode.toUpperCase()]
+      );
+      const fromStop = res.rows.find((r) => r.code === originCode.toUpperCase());
+      const toStop = res.rows.find((r) => r.code === destinationCode.toUpperCase());
+      if (!fromStop || !toStop || fromStop.stop_sequence >= toStop.stop_sequence) {
+        const err = new Error(
+          'Selected train does not operate between these stations in this direction'
+        ) as Error & { statusCode: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      return {
+        fromSeq: fromStop.stop_sequence,
+        toSeq: toStop.stop_sequence,
+        fromStationId: fromStop.station_id,
+        toStationId: toStop.station_id,
+        assignedPlatform: fromStop.assigned_platform,
+        assignedGate: fromStop.assigned_gate,
+        boardingWindowStatus: fromStop.boarding_window_status,
+        fromDistanceKm: Number(fromStop.distance_km),
+        toDistanceKm: Number(toStop.distance_km),
+      };
+    }
+
+    const boundsRes = await client.query<{
+      station_id: number;
+      stop_sequence: number;
+      assigned_platform: number;
+      assigned_gate: string;
+      boarding_window_status: string;
+      distance_km: string;
+    }>(
+      `SELECT station_id, stop_sequence, assigned_platform, assigned_gate, boarding_window_status, distance_km
+       FROM train_run_stops
+       WHERE train_run_id = $1
+       ORDER BY stop_sequence ASC`,
+      [trainRunId]
+    );
+    const first = boundsRes.rows[0];
+    const last = boundsRes.rows[boundsRes.rows.length - 1];
+    if (!first || !last || first.stop_sequence >= last.stop_sequence) {
+      const err = new Error('Train run stops are invalid or incomplete') as Error & { statusCode: number };
+      err.statusCode = 400;
+      throw err;
+    }
+    return {
+      fromSeq: first.stop_sequence,
+      toSeq: last.stop_sequence,
+      fromStationId: first.station_id,
+      toStationId: last.station_id,
+      assignedPlatform: first.assigned_platform,
+      assignedGate: first.assigned_gate,
+      boardingWindowStatus: first.boarding_window_status,
+      fromDistanceKm: Number(first.distance_km),
+      toDistanceKm: Number(last.distance_km),
+    };
+  }
+
   async purgeExpiredLocks(client: PoolClient): Promise<void> {
     await client.query('DELETE FROM seat_locks WHERE expires_at <= NOW()');
+    await client.query('DELETE FROM seat_lock_segments WHERE expires_at <= NOW()');
   }
 
-  async findBookedSeatNumbers(
+  /**
+   * Acquires deterministic ascending row locks on requested seats (`FOR UPDATE OF se`),
+   * ensuring a shared deadlock-free locking order across seat locks and booking creation.
+   */
+  async lockOrderedTrainSeats(
     client: PoolClient,
-    scheduleId: number,
-    travelDate: string,
+    trainId: number,
     seatIds: number[]
-  ): Promise<string[]> {
-    const booked = await client.query<{ seat_number: string }>(
-      `SELECT se.seat_number
-       FROM passengers p
-       JOIN bookings b ON b.id = p.booking_id
-       JOIN seats se ON se.id = p.seat_id
-       WHERE b.schedule_id = $1
-         AND b.travel_date = $2::date
-         AND b.journey_state != 'CANCELLED'
-         AND p.seat_id = ANY($3::int[])`,
-      [scheduleId, travelDate, seatIds]
+  ): Promise<Map<number, LockedSeatInfo>> {
+    const sortedUnique = Array.from(new Set(seatIds)).sort((a, b) => a - b);
+    const res = await client.query<LockedSeatInfo>(
+      `SELECT se.id as seat_id, c.coach_code, c.coach_class, se.seat_number
+       FROM seats se
+       JOIN coaches c ON c.id = se.coach_id
+       WHERE c.train_id = $1 AND se.id = ANY($2::int[])
+       ORDER BY se.id ASC
+       FOR UPDATE OF se`,
+      [trainId, sortedUnique]
     );
-    return booked.rows.map((r) => r.seat_number);
+    if (res.rowCount !== sortedUnique.length) {
+      const err = new Error('One or more selected seats do not belong to this train') as Error & {
+        statusCode: number;
+      };
+      err.statusCode = 400;
+      throw err;
+    }
+    return new Map(res.rows.map((r) => [r.seat_id, r]));
   }
 
-  async findOtherUserLockedSeats(
+  /** Checks segment-level conflicts across both confirmed `booking_seat_segments` and active `seat_lock_segments`. */
+  async findConflictingSegmentSeats(
     client: PoolClient,
-    scheduleId: number,
-    travelDate: string,
+    trainRunId: number,
     seatIds: number[],
-    userId: string
-  ): Promise<number[]> {
-    const locked = await client.query<{ seat_id: number }>(
-      `SELECT seat_id FROM seat_locks
-       WHERE schedule_id = $1 AND travel_date = $2::date
-         AND seat_id = ANY($3::int[])
-         AND locked_by_user_id != $4
+    fromSeq: number,
+    toSeq: number,
+    callerUserId: string
+  ): Promise<{ bookedSeatLabels: string[]; lockedSeatIds: number[] }> {
+    const bookedRes = await client.query<{ seat_number: string; coach_code: string }>(
+      `SELECT DISTINCT c.coach_code, se.seat_number
+       FROM booking_seat_segments bss
+       JOIN seats se ON se.id = bss.seat_id
+       JOIN coaches c ON c.id = se.coach_id
+       WHERE bss.train_run_id = $1
+         AND bss.seat_id = ANY($2::int[])
+         AND bss.segment_index >= $3
+         AND bss.segment_index < $4`,
+      [trainRunId, seatIds, fromSeq, toSeq]
+    );
+
+    const lockedRes = await client.query<{ seat_id: number }>(
+      `SELECT DISTINCT seat_id
+       FROM seat_lock_segments
+       WHERE train_run_id = $1
+         AND seat_id = ANY($2::int[])
+         AND segment_index >= $3
+         AND segment_index < $4
+         AND locked_by_user_id != $5
          AND expires_at > NOW()`,
-      [scheduleId, travelDate, seatIds, userId]
+      [trainRunId, seatIds, fromSeq, toSeq, callerUserId]
     );
-    return locked.rows.map((r) => r.seat_id);
+
+    return {
+      bookedSeatLabels: bookedRes.rows.map((r) => `${r.coach_code}-${r.seat_number}`),
+      lockedSeatIds: lockedRes.rows.map((r) => r.seat_id),
+    };
   }
 
-  async replaceUserSeatLocks(
+  async replaceUserSegmentSeatLocks(
     client: PoolClient,
-    scheduleId: number,
-    travelDate: string,
-    seatIds: number[],
-    userId: string
+    params: {
+      trainRunId: number;
+      scheduleId: number;
+      travelDate: string;
+      seatIds: number[];
+      fromSeq: number;
+      toSeq: number;
+      userId: string;
+      ttlMinutes: number;
+    }
   ): Promise<void> {
     await client.query(
       `DELETE FROM seat_locks
-       WHERE schedule_id = $1 AND travel_date = $2::date AND locked_by_user_id = $3`,
-      [scheduleId, travelDate, userId]
+       WHERE train_run_id = $1 AND locked_by_user_id = $2`,
+      [params.trainRunId, params.userId]
     );
 
-    for (const seatId of seatIds) {
+    const expiresRes = await client.query<{ expires_at: Date }>(
+      `SELECT (NOW() + ($1 || ' minutes')::interval) as expires_at`,
+      [String(params.ttlMinutes)]
+    );
+    const expiresAt = expiresRes.rows[0].expires_at;
+
+    for (const seatId of Array.from(new Set(params.seatIds)).sort((a, b) => a - b)) {
+      const lockRes = await client.query<{ id: string }>(
+        `INSERT INTO seat_locks (
+          schedule_id, travel_date, train_run_id, origin_stop_sequence, destination_stop_sequence,
+          seat_id, locked_by_user_id, expires_at
+         ) VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8)
+         RETURNING id`,
+        [
+          params.scheduleId,
+          params.travelDate,
+          params.trainRunId,
+          params.fromSeq,
+          params.toSeq,
+          seatId,
+          params.userId,
+          expiresAt,
+        ]
+      );
+      const lockId = lockRes.rows[0].id;
+
       await client.query(
-        `INSERT INTO seat_locks (schedule_id, travel_date, seat_id, locked_by_user_id, expires_at)
-         VALUES ($1, $2::date, $3, $4, NOW() + INTERVAL '5 minutes')
-         ON CONFLICT (schedule_id, travel_date, seat_id)
-         DO UPDATE SET locked_by_user_id = EXCLUDED.locked_by_user_id, expires_at = EXCLUDED.expires_at`,
-        [scheduleId, travelDate, seatId, userId]
+        `INSERT INTO seat_lock_segments (train_run_id, seat_id, segment_index, lock_id, locked_by_user_id, expires_at)
+         SELECT $1, $2, gs.seg_idx, $3, $4, $5
+         FROM generate_series($6::int, $7::int) AS gs(seg_idx)`,
+        [params.trainRunId, seatId, lockId, params.userId, expiresAt, params.fromSeq, params.toSeq - 1]
       );
     }
+  }
+
+  async insertBookingSeatSegments(
+    client: PoolClient,
+    params: { trainRunId: number; bookingId: string; seatIds: number[]; fromSeq: number; toSeq: number }
+  ): Promise<void> {
+    for (const seatId of Array.from(new Set(params.seatIds)).sort((a, b) => a - b)) {
+      await client.query(
+        `INSERT INTO booking_seat_segments (train_run_id, seat_id, segment_index, booking_id)
+         SELECT $1, $2, gs.seg_idx, $3
+         FROM generate_series($4::int, $5::int) AS gs(seg_idx)`,
+        [params.trainRunId, seatId, params.bookingId, params.fromSeq, params.toSeq - 1]
+      );
+    }
+  }
+
+  async consumeOverlappingUserSeatLocks(
+    client: PoolClient,
+    params: { trainRunId: number; seatIds: number[]; fromSeq: number; toSeq: number; userId: string }
+  ): Promise<void> {
+    await client.query(
+      `DELETE FROM seat_lock_segments
+       WHERE train_run_id = $1
+         AND seat_id = ANY($2::int[])
+         AND segment_index >= $3
+         AND segment_index < $4
+         AND locked_by_user_id = $5`,
+      [params.trainRunId, params.seatIds, params.fromSeq, params.toSeq, params.userId]
+    );
+    await client.query(
+      `DELETE FROM seat_locks sl
+       WHERE sl.train_run_id = $1
+         AND sl.locked_by_user_id = $2
+         AND NOT EXISTS (SELECT 1 FROM seat_lock_segments sls WHERE sls.lock_id = sl.id)`,
+      [params.trainRunId, params.userId]
+    );
+  }
+
+  async releaseBookingSeatSegments(client: PoolClient, bookingId: string): Promise<void> {
+    await client.query('DELETE FROM booking_seat_segments WHERE booking_id = $1', [bookingId]);
   }
 
   async findTicketWithBookingByBookingId(bookingId: string, userId: string) {

@@ -52,7 +52,7 @@ export class OpsRegistryService {
     }
     if (opts.boardingStatus && opts.boardingStatus !== 'ALL') {
       params.push(opts.boardingStatus);
-      whereClauses.push(`COALESCE(ss.boarding_status, b.boarding_status) = $${params.length}`);
+      whereClauses.push(`COALESCE(tr.boarding_status, b.boarding_status) = $${params.length}`);
     }
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -61,16 +61,16 @@ export class OpsRegistryService {
        FROM bookings b
        JOIN stations orig ON orig.id = b.origin_station_id
        JOIN stations dest ON dest.id = b.destination_station_id
-       LEFT JOIN simulation_states ss ON ss.schedule_id = b.schedule_id
+       LEFT JOIN train_runs tr ON tr.id = b.train_run_id
        ${whereSql}`,
       params
     );
 
     const rowsRes = await query(
       `SELECT
-         b.id, b.booking_ref, b.schedule_id, b.travel_date, b.coach_class, b.journey_state,
+         b.id, b.booking_ref, b.schedule_id, b.train_run_id, b.travel_date, b.coach_class, b.journey_state,
          b.total_fare_inr, b.assigned_platform, b.boarding_gate,
-         COALESCE(ss.boarding_status, b.boarding_status) as effective_boarding_status,
+         COALESCE(tr.boarding_status, b.boarding_status) as effective_boarding_status,
          b.payment_status, b.assistance_requested, b.created_at,
          t.train_number, t.train_name,
          orig.code as origin_code, orig.name as origin_name,
@@ -95,7 +95,7 @@ export class OpsRegistryService {
        JOIN stations orig ON orig.id = b.origin_station_id
        JOIN stations dest ON dest.id = b.destination_station_id
        LEFT JOIN tickets tk ON tk.booking_id = b.id
-       LEFT JOIN simulation_states ss ON ss.schedule_id = b.schedule_id
+       LEFT JOIN train_runs tr ON tr.id = b.train_run_id
        ${whereSql}
        ORDER BY ${orderCol} ${orderDir}, b.created_at DESC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,

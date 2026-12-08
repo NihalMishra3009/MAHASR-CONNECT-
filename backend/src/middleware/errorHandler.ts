@@ -34,11 +34,21 @@ export function errorHandler(
     return;
   }
 
+  const pgCode = (err as { code?: string }).code;
+  if (pgCode === '23505') {
+    res.status(409).json({
+      error: 'Resource conflict detected on concurrent update',
+      code: 'CONFLICT',
+    });
+    return;
+  }
+
   const status = (err as { statusCode?: number }).statusCode || 500;
   if (status >= 500) {
     console.error('[API Error]', err);
   }
   res.status(status).json({
     error: err.message || 'Internal server error',
+    ...(pgCode && status < 500 ? { code: pgCode } : {}),
   });
 }

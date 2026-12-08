@@ -1,5 +1,5 @@
 import { computeAllClassFaresInr, computeSegmentKm, CORRIDOR_CONSTANTS } from '@pravaha/contracts';
-import { trainSimulator } from '../virtual-railway-engine';
+import { getRailwayDataProvider } from '../../providers/railway';
 import { catalogRepository } from './catalog.repository';
 
 function createHttpError(message: string, statusCode: number): Error & { statusCode: number } {
@@ -123,7 +123,13 @@ export class CatalogService {
 
       const [stopsRows, availRows] = await Promise.all([
         catalogRepository.findSegmentStops(row.schedule_id, row.from_seq, row.to_seq),
-        catalogRepository.findClassAvailability(row.schedule_id, travelDate, row.train_id),
+        catalogRepository.findClassAvailability(
+          row.schedule_id,
+          travelDate,
+          row.train_id,
+          row.from_seq,
+          row.to_seq
+        ),
       ]);
 
       const classes: Record<string, { fareInr: number; availableSeats: number; totalSeats: number }> = {
@@ -199,7 +205,7 @@ export class CatalogService {
       throw createHttpError('Train schedule not found', 404);
     }
     const { schedule: s, stops, coaches } = found;
-    const simulation = await trainSimulator.getSnapshot(scheduleId);
+    const simulation = await getRailwayDataProvider().getRunSnapshotBySchedule(scheduleId);
 
     return {
       scheduleId: s.id,
@@ -251,13 +257,23 @@ export class CatalogService {
     };
   }
 
-  async getSeats(scheduleId: number, rawDate: unknown, currentUserId?: string) {
+  async getSeats(
+    scheduleId: number,
+    rawDate: unknown,
+    currentUserId?: string,
+    fromCode?: unknown,
+    toCode?: unknown,
+    runModeRaw?: unknown
+  ) {
     const travelDate =
       typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
         ? rawDate
         : new Date().toISOString().slice(0, 10);
+    const from = typeof fromCode === 'string' && fromCode.trim() ? fromCode.trim().toUpperCase() : undefined;
+    const to = typeof toCode === 'string' && toCode.trim() ? toCode.trim().toUpperCase() : undefined;
+    const runMode = runModeRaw === 'SANDBOX' ? 'SANDBOX' : 'LIVE';
 
-    const found = await catalogRepository.findSeatsForSchedule(scheduleId, travelDate);
+    const found = await catalogRepository.findSeatsForSchedule(scheduleId, travelDate, from, to, runMode);
     if (!found) {
       throw createHttpError('Schedule not found', 404);
     }
@@ -283,6 +299,7 @@ export class CatalogService {
     return {
       scheduleId,
       travelDate,
+      segmentRange: { fromStopSequence: found.fromSeq, toStopSequence: found.toSeq },
       coaches: found.coaches.map((c) => ({
         id: c.id,
         coachCode: c.coach_code,

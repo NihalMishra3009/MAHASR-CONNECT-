@@ -155,6 +155,19 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (connected) {
         setIsStale(false);
         setLastUpdateAt(new Date().toISOString());
+        const seq = opsRealtime.getLastEventSeq();
+        if (seq > 0) {
+          void opsApi
+            .getReplayEvents(seq)
+            .then((replay) => {
+              if (replay.latestSeq > seq) {
+                opsRealtime.advanceEventSeq(replay.latestSeq);
+              }
+            })
+            .catch(() => {
+              // ignore replay fallback race; query invalidation below refreshes full authoritative view
+            });
+        }
         void queryClient.invalidateQueries({ queryKey: ['ops'] });
       }
     });

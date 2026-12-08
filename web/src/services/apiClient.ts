@@ -288,6 +288,21 @@ export class OperationsApiClient {
       { method: 'POST' }
     );
   }
+
+  getReplayEvents(afterSeq: number) {
+    return this.request<{
+      latestSeq: number;
+      events: Array<{
+        eventId?: string;
+        eventSeq?: number;
+        eventType: string;
+        scheduleId?: number;
+        trainRunId?: number;
+        timestamp: string;
+        payload: Record<string, unknown>;
+      }>;
+    }>(`/api/realtime/events?afterSeq=${Math.max(0, afterSeq)}`);
+  }
 }
 
 export const opsApi = new OperationsApiClient();

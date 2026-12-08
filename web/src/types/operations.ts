@@ -29,6 +29,11 @@ export interface Station {
 }
 
 export interface SimulationSnapshot {
+  trainRunId?: number;
+  runDate?: string;
+  runMode?: 'LIVE' | 'SANDBOX';
+  telemetrySource?: 'VIRTUAL_ENGINE' | 'EXTERNAL_FEED';
+  isSimulated?: boolean;
   scheduleId?: number;
   trainId?: number;
   trainNumber?: string;
@@ -51,6 +56,9 @@ export interface SimulationSnapshot {
 }
 
 export interface OpsTrainSummary {
+  trainRunId?: number;
+  runDate?: string;
+  runMode?: 'LIVE' | 'SANDBOX';
   scheduleId: number;
   trainId: number;
   trainNumber: string;

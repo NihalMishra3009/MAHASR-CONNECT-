@@ -1,51 +1,94 @@
-import { BoardingStatus, JourneyState, SimulationStateSnapshot } from '@pravaha/contracts';
+import {
+  BoardingStatus,
+  RailwayRunSnapshot,
+  RunMode,
+  SimulationClockDto,
+  SimulationStateSnapshot,
+  StopBoardingWindow,
+  StopStatus,
+  TrainPhase,
+  TrainRunStopSnapshot,
+} from '@pravaha/contracts';
+import { PoolClient } from 'pg';
 import { env } from '../../config/env';
-import { pool, query, withTransaction } from '../../db/pool';
-import { emitScheduleEvent, emitUserEvent } from '../../realtime/socketServer';
-import { transitionBookingState } from '../journey-lifecycle';
-import { createNotification } from '../communication';
+import { pool, query, withTransactionRetry } from '../../db/pool';
+import { enqueueOutboxEvent } from '../../realtime/outbox';
+import { emitScheduleTelemetry } from '../../realtime/socketServer';
+import {
+  ensureTrainRunInTx,
+  formatDateOnly,
+  getEnvironmentActiveDate,
+  TrainRunRecord,
+  TrainRunStopRecord,
+} from './trainRunStore';
 
-interface StopRow {
-  stop_sequence: number;
-  station_id: number;
-  station_code: string;
-  station_name: string;
-  arrival_offset_min: number;
-  departure_offset_min: number;
-  default_platform: number;
-  default_gate: string;
-  distance_km: string;
+export interface RunScopeOptions {
+  runDate?: string;
+  runMode?: RunMode;
+  trainRunId?: number;
+  stopSequence?: number;
+  stationCode?: string;
 }
 
-interface SimStateRow {
-  schedule_id: number;
-  train_id: number;
+interface JoinedRunRow extends TrainRunRecord {
   train_number: string;
   train_name: string;
   duration_minutes: number;
-  is_running: boolean;
+}
+
+interface ClockRow {
+  environment: RunMode;
+  active_run_date: string | Date;
+  sim_minutes_since_midnight: string;
   speed_multiplier: number;
-  elapsed_sim_minutes: string;
-  progress_ratio: string;
-  current_km: string;
-  current_speed_kmh: number;
-  current_station_code: string | null;
-  next_station_code: string | null;
-  eta_next_station_min: string;
-  eta_destination_min: string;
-  delay_minutes: number;
-  active_platform: number;
-  boarding_status: BoardingStatus;
-  phase: 'SCHEDULED' | 'BOARDING' | 'EN_ROUTE' | 'APPROACHING' | 'ARRIVED';
+  is_running: boolean;
+  last_wall_tick_at: Date;
+  version: string;
   updated_at: Date;
 }
 
-function toSnapshot(row: SimStateRow): SimulationStateSnapshot {
+function toClockDto(row: ClockRow): SimulationClockDto {
   return {
+    environment: row.environment,
+    activeRunDate: formatDateOnly(row.active_run_date),
+    simMinutesSinceMidnight: Number(row.sim_minutes_since_midnight),
+    speedMultiplier: row.speed_multiplier,
+    isRunning: row.is_running,
+    version: parseInt(row.version, 10),
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+function toStopSnapshot(row: TrainRunStopRecord): TrainRunStopSnapshot {
+  return {
+    id: row.id,
+    stopSequence: row.stop_sequence,
+    stationId: row.station_id,
+    stationCode: row.station_code,
+    stationName: row.station_name,
+    scheduledArrivalMin: row.scheduled_arrival_min,
+    scheduledDepartureMin: row.scheduled_departure_min,
+    estimatedArrivalMin: row.estimated_arrival_min,
+    estimatedDepartureMin: row.estimated_departure_min,
+    actualArrivalMin: row.actual_arrival_min !== null ? Number(row.actual_arrival_min) : null,
+    actualDepartureMin: row.actual_departure_min !== null ? Number(row.actual_departure_min) : null,
+    assignedPlatform: row.assigned_platform,
+    assignedGate: row.assigned_gate,
+    boardingWindowStatus: row.boarding_window_status,
+    stopStatus: row.stop_status,
+    distanceKm: Number(row.distance_km),
+  };
+}
+
+function toRunSnapshot(row: JoinedRunRow, stops?: TrainRunStopSnapshot[]): RailwayRunSnapshot {
+  return {
+    trainRunId: parseInt(String(row.id), 10),
     scheduleId: row.schedule_id,
     trainId: row.train_id,
     trainNumber: row.train_number,
     trainName: row.train_name,
+    runDate: formatDateOnly(row.run_date),
+    runMode: row.run_mode,
     isRunning: row.is_running,
     speedMultiplier: row.speed_multiplier,
     elapsedSimMinutes: Number(row.elapsed_sim_minutes),
@@ -58,12 +101,21 @@ function toSnapshot(row: SimStateRow): SimulationStateSnapshot {
     etaDestinationMin: Number(row.eta_destination_min),
     delayMinutes: row.delay_minutes,
     activePlatform: row.active_platform,
-    boardingStatus: row.boarding_status,
+    boardingStatus: row.boarding_status as BoardingStatus,
     phase: row.phase,
+    telemetrySource: row.telemetry_source ?? 'VIRTUAL_ENGINE',
+    isSimulated: (row.telemetry_source ?? 'VIRTUAL_ENGINE') === 'VIRTUAL_ENGINE',
+    ...(stops ? { stops } : {}),
     updatedAt: row.updated_at.toISOString(),
   };
 }
 
+/**
+ * Virtual Railway Engine v2:
+ * - Owns `simulation_clock`, `train_runs`, `train_run_stops`, and `simulation_events` ONLY.
+ * - Never directly mutates `bookings`, `tickets`, or `notifications`; emits transactional outbox events.
+ * - Evaluates all intermediate station arrival/dwell/departure milestones across arbitrary step deltas.
+ */
 export class TrainSimulatorEngine {
   private timer: NodeJS.Timeout | null = null;
   private isTicking = false;
@@ -82,62 +134,404 @@ export class TrainSimulatorEngine {
     }
   }
 
-  async getSnapshot(scheduleId: number): Promise<SimulationStateSnapshot | null> {
-    const res = await query<SimStateRow>(
-      `SELECT ss.*, t.train_number, t.train_name, s.duration_minutes
-       FROM simulation_states ss
-       JOIN trains t ON t.id = ss.train_id
-       JOIN schedules s ON s.id = ss.schedule_id
-       WHERE ss.schedule_id = $1`,
-      [scheduleId]
-    );
-    if (res.rowCount === 0) return null;
-    return toSnapshot(res.rows[0]);
+  // ---------- Clock Management ----------
+
+  async getClock(environment: RunMode = 'SANDBOX'): Promise<SimulationClockDto> {
+    const res = await query<ClockRow>('SELECT * FROM simulation_clock WHERE environment = $1', [environment]);
+    if (res.rowCount === 0) {
+      const created = await query<ClockRow>(
+        `INSERT INTO simulation_clock (environment, active_run_date, sim_minutes_since_midnight, speed_multiplier, is_running)
+         VALUES ($1, CURRENT_DATE, 360, 120, FALSE)
+         ON CONFLICT (environment) DO UPDATE SET updated_at = NOW()
+         RETURNING *`,
+        [environment]
+      );
+      return toClockDto(created.rows[0]);
+    }
+    return toClockDto(res.rows[0]);
   }
 
-  private async getStops(scheduleId: number): Promise<StopRow[]> {
-    const res = await query<StopRow>(
-      `SELECT ts.stop_sequence, ts.station_id, st.code as station_code, st.name as station_name,
-              ts.arrival_offset_min, ts.departure_offset_min, ts.default_platform, ts.default_gate, ts.distance_km
-       FROM train_stops ts
-       JOIN stations st ON st.id = ts.station_id
-       WHERE ts.schedule_id = $1
-       ORDER BY ts.stop_sequence ASC`,
+  async startClock(params: {
+    environment?: RunMode;
+    activeRunDate?: string;
+    speedMultiplier?: number;
+    simMinutesSinceMidnight?: number;
+  }): Promise<SimulationClockDto> {
+    const envMode: RunMode = params.environment ?? 'SANDBOX';
+    const dto = await withTransactionRetry(async (client) => {
+      const cur = await client.query<ClockRow>(
+        'SELECT * FROM simulation_clock WHERE environment = $1 FOR UPDATE',
+        [envMode]
+      );
+      const existing = cur.rows[0];
+      const nextDate = params.activeRunDate ?? (existing ? formatDateOnly(existing.active_run_date) : new Date().toISOString().slice(0, 10));
+      const nextMin =
+        params.simMinutesSinceMidnight !== undefined
+          ? params.simMinutesSinceMidnight
+          : existing
+            ? Number(existing.sim_minutes_since_midnight)
+            : 360;
+      const nextSpeed = params.speedMultiplier ?? existing?.speed_multiplier ?? 120;
+
+      const updated = await client.query<ClockRow>(
+        `INSERT INTO simulation_clock (environment, active_run_date, sim_minutes_since_midnight, speed_multiplier, is_running, last_wall_tick_at, version)
+         VALUES ($1, $2::date, $3, $4, TRUE, NOW(), 1)
+         ON CONFLICT (environment) DO UPDATE
+         SET active_run_date = EXCLUDED.active_run_date,
+             sim_minutes_since_midnight = EXCLUDED.sim_minutes_since_midnight,
+             speed_multiplier = EXCLUDED.speed_multiplier,
+             is_running = TRUE,
+             last_wall_tick_at = NOW(),
+             version = simulation_clock.version + 1,
+             updated_at = NOW()
+         RETURNING *`,
+        [envMode, nextDate, nextMin, nextSpeed]
+      );
+      return toClockDto(updated.rows[0]);
+    });
+
+    await this.syncRunsWithClock(envMode, dto.activeRunDate, dto.simMinutesSinceMidnight);
+    return dto;
+  }
+
+  async pauseClock(environment: RunMode = 'SANDBOX'): Promise<SimulationClockDto> {
+    return withTransactionRetry(async (client) => {
+      const updated = await client.query<ClockRow>(
+        `UPDATE simulation_clock
+         SET is_running = FALSE, version = version + 1, updated_at = NOW()
+         WHERE environment = $1
+         RETURNING *`,
+        [environment]
+      );
+      return toClockDto(updated.rows[0]);
+    });
+  }
+
+  async resetClock(params: {
+    environment?: RunMode;
+    activeRunDate?: string;
+    simMinutesSinceMidnight?: number;
+  }): Promise<SimulationClockDto> {
+    const envMode: RunMode = params.environment ?? 'SANDBOX';
+    const nextMin = params.simMinutesSinceMidnight ?? 360;
+
+    return withTransactionRetry(async (client) => {
+      const cur = await client.query<ClockRow>(
+        'SELECT * FROM simulation_clock WHERE environment = $1 FOR UPDATE',
+        [envMode]
+      );
+      const nextDate =
+        params.activeRunDate ??
+        (cur.rows[0] ? formatDateOnly(cur.rows[0].active_run_date) : new Date().toISOString().slice(0, 10));
+
+      const updated = await client.query<ClockRow>(
+        `UPDATE simulation_clock
+         SET is_running = FALSE,
+             active_run_date = $2::date,
+             sim_minutes_since_midnight = $3,
+             last_wall_tick_at = NOW(),
+             version = version + 1,
+             updated_at = NOW()
+         WHERE environment = $1
+         RETURNING *`,
+        [envMode, nextDate, nextMin]
+      );
+
+      if (envMode === 'SANDBOX') {
+        const sandboxRuns = await client.query<{ id: number }>(
+          `SELECT id FROM train_runs WHERE run_mode = 'SANDBOX' AND run_date = $1::date FOR UPDATE`,
+          [nextDate]
+        );
+        for (const r of sandboxRuns.rows) {
+          await this.resetRunInTx(client, parseInt(String(r.id), 10));
+        }
+      }
+
+      return toClockDto(updated.rows[0]);
+    });
+  }
+
+  async advanceClock(
+    environment: RunMode = 'SANDBOX',
+    deltaSimMinutes: number
+  ): Promise<{ clock: SimulationClockDto; updatedRuns: RailwayRunSnapshot[] }> {
+    const clock = await withTransactionRetry(async (client) => {
+      const cur = await client.query<ClockRow>(
+        'SELECT * FROM simulation_clock WHERE environment = $1 FOR UPDATE',
+        [environment]
+      );
+      if (cur.rowCount === 0) {
+        throw new Error(`Simulation clock not initialized for ${environment}`);
+      }
+      const nextMinutes = Math.min(1439.999, Number(cur.rows[0].sim_minutes_since_midnight) + Math.max(0, deltaSimMinutes));
+      const updated = await client.query<ClockRow>(
+        `UPDATE simulation_clock
+         SET sim_minutes_since_midnight = $2,
+             last_wall_tick_at = NOW(),
+             version = version + 1,
+             updated_at = NOW()
+         WHERE environment = $1
+         RETURNING *`,
+        [environment, nextMinutes]
+      );
+      return toClockDto(updated.rows[0]);
+    });
+
+    const updatedRuns = await this.syncRunsWithClock(
+      environment,
+      clock.activeRunDate,
+      clock.simMinutesSinceMidnight
+    );
+    return { clock, updatedRuns };
+  }
+
+  private async syncRunsWithClock(
+    environment: RunMode,
+    activeRunDate: string,
+    clockMinutesSinceMidnight: number
+  ): Promise<RailwayRunSnapshot[]> {
+    const schedRes = await query<{ id: number }>('SELECT id FROM schedules ORDER BY id ASC');
+    const updatedRuns: RailwayRunSnapshot[] = [];
+
+    for (const s of schedRes.rows) {
+      let telemetryPayload: RailwayRunSnapshot | null = null;
+
+      await withTransactionRetry(async (client) => {
+        const run = await ensureTrainRunInTx(client, s.id, activeRunDate, environment, true);
+        if (run.phase === 'ARRIVED' || run.phase === 'CANCELLED') {
+          return;
+        }
+        const stops = await this.getRunStopsTx(client, run.id);
+        const firstStop = stops[0];
+        const lastStop = stops[stops.length - 1];
+        if (!firstStop || !lastStop) return;
+
+        const originDepMin = firstStop.scheduled_departure_min;
+        const effectiveSpan = Math.max(1, lastStop.estimated_arrival_min - originDepMin);
+        const currentElapsed = Number(run.elapsed_sim_minutes);
+
+        if (clockMinutesSinceMidnight < originDepMin - 20) {
+          return;
+        }
+
+        if (clockMinutesSinceMidnight < originDepMin) {
+          if (firstStop.boarding_window_status === 'NOT_OPEN') {
+            const joinedRes = await client.query<JoinedRunRow>(
+              `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+               FROM train_runs tr
+               JOIN trains t ON t.id = tr.train_id
+               JOIN schedules s ON s.id = tr.schedule_id
+               WHERE tr.id = $1`,
+              [run.id]
+            );
+            if (joinedRes.rows[0]) {
+              await this.openStopBoardingInTx(client, joinedRes.rows[0], firstStop, `CLOCK:${environment}`);
+            }
+          }
+          return;
+        }
+
+        const targetElapsed = Math.min(effectiveSpan, Math.max(0, clockMinutesSinceMidnight - originDepMin));
+        if (targetElapsed > currentElapsed || (run.phase === 'SCHEDULED' && targetElapsed === 0)) {
+          const delta = Math.max(0.1, targetElapsed - currentElapsed);
+          const { snapshot } = await this.advanceRunInTx(client, run.id, delta, `CLOCK:${environment}`);
+          telemetryPayload = snapshot;
+        }
+      });
+
+      if (telemetryPayload) {
+        updatedRuns.push(telemetryPayload);
+        const snap = telemetryPayload as RailwayRunSnapshot;
+        emitScheduleTelemetry(snap.scheduleId, { simulation: snap }, snap.trainRunId);
+      }
+    }
+
+    return updatedRuns;
+  }
+
+  // ---------- Run & Stop Resolution ----------
+
+  async ensureRunForScheduleDate(
+    scheduleId: number,
+    runDate: string,
+    runMode: RunMode = 'LIVE',
+    txClient?: PoolClient
+  ): Promise<RailwayRunSnapshot> {
+    if (txClient) {
+      const run = await ensureTrainRunInTx(txClient, scheduleId, runDate, runMode, false);
+      return (await this.fetchJoinedRunSnapshot(txClient, run.id))!;
+    }
+    const runId = await withTransactionRetry(async (client) => {
+      const run = await ensureTrainRunInTx(client, scheduleId, runDate, runMode, false);
+      return parseInt(String(run.id), 10);
+    });
+    return (await this.getRunSnapshot(runId))!;
+  }
+
+  async resolveTargetRunId(scheduleId: number, scope?: RunScopeOptions): Promise<number> {
+    if (scope?.trainRunId) {
+      const exists = await query<{ id: number }>('SELECT id FROM train_runs WHERE id = $1', [scope.trainRunId]);
+      if (exists.rowCount === 0) {
+        const err = new Error('Train run not found') as Error & { statusCode: number };
+        err.statusCode = 404;
+        throw err;
+      }
+      return parseInt(String(exists.rows[0].id), 10);
+    }
+
+    const mode: RunMode = scope?.runMode ?? 'LIVE';
+    if (scope?.runDate) {
+      const run = await this.ensureRunForScheduleDate(scheduleId, scope.runDate, mode);
+      return run.trainRunId;
+    }
+
+    if (mode === 'SANDBOX') {
+      const activeDate = await getEnvironmentActiveDate('SANDBOX');
+      const run = await this.ensureRunForScheduleDate(scheduleId, activeDate, 'SANDBOX');
+      return run.trainRunId;
+    }
+
+    // Legacy schedule-only calls without runDate pick active booked run if present, else most recently active LIVE run, else active clock date
+    const activeBookingRun = await query<{ train_run_id: number }>(
+      `SELECT b.train_run_id
+       FROM bookings b
+       JOIN train_runs tr ON tr.id = b.train_run_id
+       WHERE b.schedule_id = $1
+         AND tr.run_mode = 'LIVE'
+         AND b.journey_state NOT IN ('COMPLETED', 'CANCELLED')
+         AND b.train_run_id IS NOT NULL
+       ORDER BY b.created_at DESC
+       LIMIT 1`,
       [scheduleId]
+    );
+    if (activeBookingRun.rowCount && activeBookingRun.rowCount > 0) {
+      return parseInt(String(activeBookingRun.rows[0].train_run_id), 10);
+    }
+
+    const recentLiveRun = await query<{ id: number }>(
+      `SELECT id FROM train_runs
+       WHERE schedule_id = $1 AND run_mode = 'LIVE'
+       ORDER BY updated_at DESC
+       LIMIT 1`,
+      [scheduleId]
+    );
+    if (recentLiveRun.rowCount && recentLiveRun.rowCount > 0) {
+      return parseInt(String(recentLiveRun.rows[0].id), 10);
+    }
+
+    const activeDate = await getEnvironmentActiveDate('LIVE');
+    const created = await this.ensureRunForScheduleDate(scheduleId, activeDate, 'LIVE');
+    return created.trainRunId;
+  }
+
+  async getRunSnapshot(trainRunId: number): Promise<RailwayRunSnapshot | null> {
+    const res = await query<JoinedRunRow>(
+      `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+       FROM train_runs tr
+       JOIN trains t ON t.id = tr.train_id
+       JOIN schedules s ON s.id = tr.schedule_id
+       WHERE tr.id = $1`,
+      [trainRunId]
+    );
+    if (res.rowCount === 0) return null;
+    const stops = await this.getRunStops(trainRunId);
+    return toRunSnapshot(res.rows[0], stops.map(toStopSnapshot));
+  }
+
+  async getSnapshot(
+    scheduleId: number,
+    scope?: RunScopeOptions
+  ): Promise<SimulationStateSnapshot | null> {
+    try {
+      const runId = await this.resolveTargetRunId(scheduleId, scope);
+      return await this.getRunSnapshot(runId);
+    } catch {
+      return null;
+    }
+  }
+
+  async listRunsForDate(runDate: string, runMode: RunMode = 'LIVE'): Promise<RailwayRunSnapshot[]> {
+    const scheds = await query<{ id: number }>('SELECT id FROM schedules ORDER BY departure_time_ist ASC');
+    const runs: RailwayRunSnapshot[] = [];
+    for (const s of scheds.rows) {
+      runs.push(await this.ensureRunForScheduleDate(s.id, runDate, runMode));
+    }
+    return runs;
+  }
+
+  private async fetchJoinedRunSnapshot(
+    client: PoolClient,
+    trainRunId: number
+  ): Promise<RailwayRunSnapshot | null> {
+    const res = await client.query<JoinedRunRow>(
+      `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+       FROM train_runs tr
+       JOIN trains t ON t.id = tr.train_id
+       JOIN schedules s ON s.id = tr.schedule_id
+       WHERE tr.id = $1`,
+      [trainRunId]
+    );
+    if (res.rowCount === 0) return null;
+    const stops = await this.getRunStopsTx(client, trainRunId);
+    return toRunSnapshot(res.rows[0], stops.map(toStopSnapshot));
+  }
+
+  private async getRunStops(trainRunId: number): Promise<TrainRunStopRecord[]> {
+    const res = await query<TrainRunStopRecord>(
+      `SELECT trs.*, st.code as station_code, st.name as station_name
+       FROM train_run_stops trs
+       JOIN stations st ON st.id = trs.station_id
+       WHERE trs.train_run_id = $1
+       ORDER BY trs.stop_sequence ASC`,
+      [trainRunId]
     );
     return res.rows;
   }
 
-  /**
-   * Computes deterministic train position, speed, next station, and ETAs
-   * strictly from elapsed simulation time + route stop offsets + active delay.
-   */
-  private computeKinematics(
-    stops: StopRow[],
-    elapsedSimMinutes: number,
-    delayMinutes: number,
-    totalDurationMinutes: number
-  ) {
-    const totalKm = Number(stops[stops.length - 1]?.distance_km ?? 508.2);
-    const effectiveDuration = Math.max(1, totalDurationMinutes);
-    const clampedElapsed = Math.max(0, Math.min(elapsedSimMinutes, effectiveDuration));
-    const progressRatio = Number((clampedElapsed / effectiveDuration).toFixed(4));
+  private async getRunStopsTx(client: PoolClient, trainRunId: number): Promise<TrainRunStopRecord[]> {
+    const res = await client.query<TrainRunStopRecord>(
+      `SELECT trs.*, st.code as station_code, st.name as station_name
+       FROM train_run_stops trs
+       JOIN stations st ON st.id = trs.station_id
+       WHERE trs.train_run_id = $1
+       ORDER BY trs.stop_sequence ASC
+       FOR UPDATE OF trs`,
+      [trainRunId]
+    );
+    return res.rows;
+  }
+
+  // ---------- Kinematics ----------
+
+  private computeKinematics(stops: TrainRunStopRecord[], elapsedSimMinutes: number) {
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const baseDepMin = first?.scheduled_departure_min ?? 360;
+    const totalKm = Number(last?.distance_km ?? 508.2);
+    const effectiveSpan = Math.max(1, (last?.estimated_arrival_min ?? baseDepMin + 127) - baseDepMin);
+    const clampedElapsed = Math.max(0, Math.min(elapsedSimMinutes, effectiveSpan));
+    const progressRatio = Number((clampedElapsed / effectiveSpan).toFixed(4));
+
+    const arrRel = (s: TrainRunStopRecord) => s.estimated_arrival_min - baseDepMin;
+    const depRel = (s: TrainRunStopRecord) => s.estimated_departure_min - baseDepMin;
 
     if (clampedElapsed <= 0) {
+      const nxt = stops[1] ?? first;
       return {
+        effectiveSpan,
         progressRatio: 0,
         currentKm: 0,
         currentSpeedKmh: 0,
-        currentStationCode: stops[0]?.station_code ?? null,
-        nextStationCode: stops[1]?.station_code ?? stops[0]?.station_code ?? null,
-        etaNextStationMin: Number(((stops[1]?.arrival_offset_min ?? 15) + delayMinutes).toFixed(1)),
-        etaDestinationMin: Number((effectiveDuration + delayMinutes).toFixed(1)),
+        currentStationCode: first?.station_code ?? null,
+        nextStationCode: nxt?.station_code ?? null,
+        etaNextStationMin: Number(Math.max(0, nxt ? arrRel(nxt) : 15).toFixed(1)),
+        etaDestinationMin: Number(effectiveSpan.toFixed(1)),
       };
     }
 
-    if (clampedElapsed >= effectiveDuration) {
-      const last = stops[stops.length - 1];
+    if (clampedElapsed >= effectiveSpan) {
       return {
+        effectiveSpan,
         progressRatio: 1,
         currentKm: totalKm,
         currentSpeedKmh: 0,
@@ -148,9 +542,8 @@ export class TrainSimulatorEngine {
       };
     }
 
-    // Find segment between stops
-    let currentStationCode = stops[0].station_code;
-    let nextStationCode = stops[stops.length - 1].station_code;
+    let currentStationCode = first.station_code;
+    let nextStationCode = last.station_code;
     let currentKm = 0;
     let currentSpeedKmh = 300;
     let etaNextStationMin = 0;
@@ -160,37 +553,35 @@ export class TrainSimulatorEngine {
       const nxt = stops[i + 1];
       const curKm = Number(cur.distance_km);
       const nxtKm = Number(nxt.distance_km);
+      const curArr = arrRel(cur);
+      const curDep = depRel(cur);
+      const nxtArr = arrRel(nxt);
 
-      // Halting at station cur
-      if (clampedElapsed >= cur.arrival_offset_min && clampedElapsed < cur.departure_offset_min) {
+      if (clampedElapsed >= curArr && clampedElapsed < curDep) {
         currentStationCode = cur.station_code;
         nextStationCode = nxt.station_code;
         currentKm = curKm;
         currentSpeedKmh = 0;
-        etaNextStationMin = Number((nxt.arrival_offset_min - clampedElapsed + delayMinutes).toFixed(1));
+        etaNextStationMin = Number(Math.max(0, nxtArr - clampedElapsed).toFixed(1));
         break;
       }
 
-      // Cruising between cur and nxt
-      if (clampedElapsed >= cur.departure_offset_min && clampedElapsed <= nxt.arrival_offset_min) {
-        const segTime = Math.max(1, nxt.arrival_offset_min - cur.departure_offset_min);
-        const segFrac = (clampedElapsed - cur.departure_offset_min) / segTime;
+      if (clampedElapsed >= curDep && clampedElapsed <= nxtArr) {
+        const segTime = Math.max(0.5, nxtArr - curDep);
+        const segFrac = (clampedElapsed - curDep) / segTime;
         currentKm = Number((curKm + (nxtKm - curKm) * segFrac).toFixed(2));
         currentStationCode = segFrac < 0.15 ? cur.station_code : `${cur.station_code}→${nxt.station_code}`;
         nextStationCode = nxt.station_code;
-        // Deterministic acceleration/cruising/braking speed curve peaking at 320 km/h
         const curve = Math.sin(Math.PI * Math.min(1, Math.max(0.08, segFrac)));
         currentSpeedKmh = Math.round(140 + 180 * curve);
-        etaNextStationMin = Number(Math.max(0, nxt.arrival_offset_min - clampedElapsed + delayMinutes).toFixed(1));
+        etaNextStationMin = Number(Math.max(0, nxtArr - clampedElapsed).toFixed(1));
         break;
       }
     }
 
-    const etaDestinationMin = Number(
-      Math.max(0, effectiveDuration - clampedElapsed + delayMinutes).toFixed(1)
-    );
-
+    const etaDestinationMin = Number(Math.max(0, effectiveSpan - clampedElapsed).toFixed(1));
     return {
+      effectiveSpan,
       progressRatio,
       currentKm,
       currentSpeedKmh,
@@ -201,69 +592,124 @@ export class TrainSimulatorEngine {
     };
   }
 
-  async startSimulation(scheduleId: number, speedMultiplier?: number): Promise<SimulationStateSnapshot> {
-    const stops = await this.getStops(scheduleId);
-    const current = await this.getSnapshot(scheduleId);
-    if (!current) throw new Error(`Schedule ${scheduleId} simulation state not found`);
+  // ---------- Run Lifecycle Operations ----------
 
-    const speed = speedMultiplier ?? current.speedMultiplier;
-    const boardingStatus: BoardingStatus =
-      current.boardingStatus === 'NOT_STARTED' ? 'OPEN' : current.boardingStatus;
+  async startSimulation(
+    scheduleId: number,
+    speedMultiplier?: number,
+    scope?: RunScopeOptions
+  ): Promise<SimulationStateSnapshot> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+    let wasNotOpen = false;
 
-    await query(
-      `UPDATE simulation_states
-       SET is_running = TRUE,
-           speed_multiplier = $2,
-           boarding_status = $3,
-           phase = CASE WHEN progress_ratio >= 1 THEN 'ARRIVED' WHEN progress_ratio > 0 THEN phase ELSE 'EN_ROUTE' END,
-           updated_at = NOW()
-       WHERE schedule_id = $1`,
-      [scheduleId, speed, boardingStatus]
-    );
+    const updated = await withTransactionRetry(async (client) => {
+      const cur = await client.query<JoinedRunRow>(
+        `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+         FROM train_runs tr
+         JOIN trains t ON t.id = tr.train_id
+         JOIN schedules s ON s.id = tr.schedule_id
+         WHERE tr.id = $1 FOR UPDATE OF tr`,
+        [targetRunId]
+      );
+      if (cur.rowCount === 0) throw new Error(`Train run ${targetRunId} not found`);
+      const run = cur.rows[0];
+      const nextSpeed = speedMultiplier ?? run.speed_multiplier;
+      wasNotOpen = run.boarding_status === 'NOT_STARTED';
+      const boardingStatus: BoardingStatus = wasNotOpen ? 'OPEN' : (run.boarding_status as BoardingStatus);
 
-    // Ensure any BOOKED/AT_STATION/BOARDING tickets on this schedule can board if boarding just opened
-    if (current.boardingStatus === 'NOT_STARTED') {
-      await this.openBoarding(scheduleId, 'SIMULATOR_START');
-    }
+      await client.query(
+        `UPDATE train_runs
+         SET is_running = TRUE,
+             speed_multiplier = $2,
+             boarding_status = $3,
+             phase = CASE WHEN progress_ratio >= 1 THEN 'ARRIVED' WHEN progress_ratio > 0 THEN phase ELSE 'EN_ROUTE' END,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [targetRunId, nextSpeed, boardingStatus]
+      );
 
-    const updated = (await this.getSnapshot(scheduleId))!;
-    emitScheduleEvent(scheduleId, 'TRAIN_POSITION_UPDATED', {
-      simulation: updated,
-      stopsCount: stops.length,
+      if (wasNotOpen) {
+        const stops = await this.getRunStopsTx(client, targetRunId);
+        if (stops[0]) {
+          await this.openStopBoardingInTx(client, run, stops[0], 'SIMULATOR_START');
+        }
+      }
+
+      const snap = (await this.fetchJoinedRunSnapshot(client, targetRunId))!;
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(targetRunId),
+        eventType: 'RAILWAY_RUN_STARTED',
+        targetRooms: [`schedule:${snap.scheduleId}`, `run:${snap.trainRunId}`, 'operations'],
+        payload: {
+          trainRunId: snap.trainRunId,
+          scheduleId: snap.scheduleId,
+          runDate: snap.runDate,
+          runMode: snap.runMode,
+          telemetrySource: snap.telemetrySource,
+          simulation: snap,
+        },
+      });
+      return snap;
     });
+
+    emitScheduleTelemetry(updated.scheduleId, { simulation: updated }, updated.trainRunId);
     return updated;
   }
 
-  async pauseSimulation(scheduleId: number): Promise<SimulationStateSnapshot> {
-    await query(
-      `UPDATE simulation_states SET is_running = FALSE, updated_at = NOW() WHERE schedule_id = $1`,
-      [scheduleId]
-    );
-    const snap = await this.getSnapshot(scheduleId);
-    if (!snap) throw new Error(`Schedule ${scheduleId} not found`);
-    emitScheduleEvent(scheduleId, 'TRAIN_POSITION_UPDATED', { simulation: snap });
-    return snap;
+  async pauseSimulation(scheduleId: number, scope?: RunScopeOptions): Promise<SimulationStateSnapshot> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+    const updated = await withTransactionRetry(async (client) => {
+      await client.query(
+        `UPDATE train_runs SET is_running = FALSE, updated_at = NOW() WHERE id = $1`,
+        [targetRunId]
+      );
+      return (await this.fetchJoinedRunSnapshot(client, targetRunId))!;
+    });
+    emitScheduleTelemetry(updated.scheduleId, { simulation: updated }, updated.trainRunId);
+    return updated;
   }
 
-  async setSpeedMultiplier(scheduleId: number, speedMultiplier: number): Promise<SimulationStateSnapshot> {
-    await query(
-      `UPDATE simulation_states SET speed_multiplier = $2, updated_at = NOW() WHERE schedule_id = $1`,
-      [scheduleId, speedMultiplier]
-    );
-    const snap = (await this.getSnapshot(scheduleId))!;
-    emitScheduleEvent(scheduleId, 'TRAIN_POSITION_UPDATED', { simulation: snap });
-    return snap;
+  async setSpeedMultiplier(
+    scheduleId: number,
+    speedMultiplier: number,
+    scope?: RunScopeOptions
+  ): Promise<SimulationStateSnapshot> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+    const updated = await withTransactionRetry(async (client) => {
+      await client.query(
+        `UPDATE train_runs SET speed_multiplier = $2, updated_at = NOW() WHERE id = $1`,
+        [targetRunId, speedMultiplier]
+      );
+      return (await this.fetchJoinedRunSnapshot(client, targetRunId))!;
+    });
+    emitScheduleTelemetry(updated.scheduleId, { simulation: updated }, updated.trainRunId);
+    return updated;
   }
 
-  async resetSimulation(scheduleId: number): Promise<SimulationStateSnapshot> {
-    const stops = await this.getStops(scheduleId);
+  private async resetRunInTx(client: PoolClient, targetRunId: number): Promise<RailwayRunSnapshot> {
+    const cur = await client.query<JoinedRunRow>(
+      `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+       FROM train_runs tr
+       JOIN trains t ON t.id = tr.train_id
+       JOIN schedules s ON s.id = tr.schedule_id
+       WHERE tr.id = $1 FOR UPDATE OF tr`,
+      [targetRunId]
+    );
+    if (cur.rowCount === 0) throw new Error(`Train run ${targetRunId} not found`);
+    const run = cur.rows[0];
+    const stops = await this.getRunStopsTx(client, targetRunId);
     const first = stops[0];
-    const second = stops[1] ?? stops[0];
-    const totalDur = stops[stops.length - 1]?.arrival_offset_min ?? 127;
+    const second = stops[1] ?? first;
+    const baseDep = first?.scheduled_departure_min ?? 360;
+    const totalDur = stops[stops.length - 1]
+      ? stops[stops.length - 1].scheduled_arrival_min - baseDep
+      : run.duration_minutes;
 
-    await query(
-      `UPDATE simulation_states
+    await client.query(
+      `UPDATE train_runs
        SET is_running = FALSE,
+           sandbox_reset_count = sandbox_reset_count + 1,
            elapsed_sim_minutes = 0,
            progress_ratio = 0,
            current_km = 0,
@@ -277,100 +723,190 @@ export class TrainSimulatorEngine {
            boarding_status = 'NOT_STARTED',
            phase = 'SCHEDULED',
            updated_at = NOW()
-       WHERE schedule_id = $1`,
+       WHERE id = $1`,
       [
-        scheduleId,
+        targetRunId,
         first?.station_code ?? 'MUM',
         second?.station_code ?? 'THN',
-        second?.arrival_offset_min ?? 15,
+        second ? second.scheduled_arrival_min - baseDep : 15,
         totalDur,
-        first?.default_platform ?? 1,
+        first?.assigned_platform ?? 1,
       ]
     );
 
-    const snap = (await this.getSnapshot(scheduleId))!;
-    emitScheduleEvent(scheduleId, 'TRAIN_POSITION_UPDATED', { simulation: snap });
+    await client.query(
+      `UPDATE train_run_stops trs
+       SET estimated_arrival_min = trs.scheduled_arrival_min,
+           estimated_departure_min = trs.scheduled_departure_min,
+           actual_arrival_min = NULL,
+           actual_departure_min = NULL,
+           assigned_platform = ts.default_platform,
+           assigned_gate = ts.default_gate,
+           boarding_window_status = 'NOT_OPEN',
+           stop_status = 'PENDING'
+       FROM train_stops ts
+       WHERE trs.train_run_id = $1
+         AND ts.schedule_id = $2
+         AND ts.station_id = trs.station_id`,
+      [targetRunId, run.schedule_id]
+    );
+
+    const originDefaultRes = await client.query<{ default_platform: number }>(
+      `SELECT default_platform FROM train_stops WHERE schedule_id = $1 AND stop_sequence = 1`,
+      [run.schedule_id]
+    );
+    if (originDefaultRes.rows[0]) {
+      await client.query(`UPDATE train_runs SET active_platform = $2 WHERE id = $1`, [
+        targetRunId,
+        originDefaultRes.rows[0].default_platform,
+      ]);
+    }
+
+    if (run.run_mode === 'SANDBOX') {
+      await client.query('DELETE FROM simulation_events WHERE train_run_id = $1', [targetRunId]);
+    }
+
+    const snap = (await this.fetchJoinedRunSnapshot(client, targetRunId))!;
+    await enqueueOutboxEvent(client, {
+      aggregateType: 'TRAIN_RUN',
+      aggregateId: String(targetRunId),
+      eventType: 'RAILWAY_RUN_RESET',
+      targetRooms: [`schedule:${snap.scheduleId}`, `run:${snap.trainRunId}`, 'operations'],
+      payload: {
+        trainRunId: snap.trainRunId,
+        scheduleId: snap.scheduleId,
+        runDate: snap.runDate,
+        runMode: snap.runMode,
+        telemetrySource: snap.telemetrySource,
+        simulation: snap,
+      },
+    });
     return snap;
   }
 
-  async openBoarding(scheduleId: number, triggeredBy = 'OPERATIONS'): Promise<SimulationStateSnapshot> {
-    const snap = await this.getSnapshot(scheduleId);
-    if (!snap) throw new Error(`Schedule ${scheduleId} not found`);
+  async resetSimulation(scheduleId: number, scope?: RunScopeOptions): Promise<SimulationStateSnapshot> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+    const updated = await withTransactionRetry(async (client) => this.resetRunInTx(client, targetRunId));
+    emitScheduleTelemetry(updated.scheduleId, { simulation: updated }, updated.trainRunId);
+    return updated;
+  }
 
-    await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE simulation_states
-         SET boarding_status = 'OPEN',
-             phase = CASE WHEN phase = 'SCHEDULED' THEN 'BOARDING' ELSE phase END,
-             updated_at = NOW()
-         WHERE schedule_id = $1`,
-        [scheduleId]
+  private async openStopBoardingInTx(
+    client: PoolClient,
+    run: JoinedRunRow,
+    stop: TrainRunStopRecord,
+    triggeredBy: string
+  ): Promise<void> {
+    await client.query(
+      `UPDATE train_run_stops
+       SET boarding_window_status = 'OPEN',
+           stop_status = CASE WHEN stop_status = 'PENDING' THEN 'DWELLING' ELSE stop_status END
+       WHERE id = $1`,
+      [stop.id]
+    );
+
+    await client.query(
+      `UPDATE train_runs
+       SET boarding_status = 'OPEN',
+           phase = CASE WHEN phase = 'SCHEDULED' THEN 'BOARDING' ELSE phase END,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [run.id]
+    );
+
+    await client.query(
+      `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+       VALUES ($1, $2, $3, 'BOARDING_STARTED', $4, $5)`,
+      [
+        run.schedule_id,
+        run.id,
+        run.train_id,
+        JSON.stringify({
+          trainRunId: parseInt(String(run.id), 10),
+          stopSequence: stop.stop_sequence,
+          stationCode: stop.station_code,
+          platform: stop.assigned_platform,
+        }),
+        triggeredBy,
+      ]
+    );
+
+    await enqueueOutboxEvent(client, {
+      aggregateType: 'TRAIN_RUN',
+      aggregateId: String(run.id),
+      eventType: 'RAILWAY_BOARDING_WINDOW_CHANGED',
+      targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+      payload: {
+        trainRunId: parseInt(String(run.id), 10),
+        scheduleId: run.schedule_id,
+        trainId: run.train_id,
+        trainNumber: run.train_number,
+        trainName: run.train_name,
+        sandboxResetCount: run.sandbox_reset_count,
+        runDate: formatDateOnly(run.run_date),
+        runMode: run.run_mode,
+        telemetrySource: run.telemetry_source,
+        stopSequence: stop.stop_sequence,
+        stationCode: stop.station_code,
+        platform: stop.assigned_platform,
+        gate: stop.assigned_gate,
+        windowStatus: 'OPEN' as StopBoardingWindow,
+        triggeredBy,
+      },
+    });
+  }
+
+  async openBoarding(
+    scheduleId: number,
+    triggeredBy = 'OPERATIONS',
+    scope?: RunScopeOptions
+  ): Promise<SimulationStateSnapshot> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+
+    const updated = await withTransactionRetry(async (client) => {
+      const cur = await client.query<JoinedRunRow>(
+        `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+         FROM train_runs tr
+         JOIN trains t ON t.id = tr.train_id
+         JOIN schedules s ON s.id = tr.schedule_id
+         WHERE tr.id = $1 FOR UPDATE OF tr`,
+        [targetRunId]
       );
+      if (cur.rowCount === 0) throw new Error(`Train run ${targetRunId} not found`);
+      const run = cur.rows[0];
+      const stops = await this.getRunStopsTx(client, targetRunId);
+      const targetStop = scope?.stationCode
+        ? stops.find((st) => st.station_code === scope.stationCode!.toUpperCase())
+        : scope?.stopSequence
+          ? stops.find((st) => st.stop_sequence === scope.stopSequence)
+          : stops.find((st) => st.stop_status === 'DWELLING' && st.stop_sequence < stops.length) ?? stops[0];
 
-      await client.query(
-        `INSERT INTO simulation_events (schedule_id, train_id, event_type, payload, triggered_by)
-         VALUES ($1, $2, 'BOARDING_STARTED', $3, $4)`,
-        [scheduleId, snap.trainId, JSON.stringify({ platform: snap.activePlatform }), triggeredBy]
-      );
-
-      // Update active bookings that are BOOKED or AT_STATION -> BOARDING
-      const bookings = await client.query<{
-        id: string;
-        user_id: string;
-        booking_ref: string;
-        journey_state: JourneyState;
-        assigned_platform: number;
-        boarding_gate: string;
-      }>(
-        `SELECT id, user_id, booking_ref, journey_state, assigned_platform, boarding_gate
-         FROM bookings
-         WHERE schedule_id = $1 AND journey_state IN ('BOOKED', 'AT_STATION')`,
-        [scheduleId]
-      );
-
-      for (const b of bookings.rows) {
-        await client.query(
-          `UPDATE bookings SET boarding_status = 'OPEN', updated_at = NOW() WHERE id = $1`,
-          [b.id]
-        );
-        await transitionBookingState(
-          client,
-          b.id,
-          'BOARDING',
-          'Boarding gates opened for train departure',
-          triggeredBy
-        );
-
-        await createNotification(
-          {
-            userId: b.user_id,
-            bookingId: b.id,
-            trainId: snap.trainId,
-            eventType: 'BOARDING_STARTED',
-            title: `Boarding Open • Train ${snap.trainNumber}`,
-            body: `Platform ${b.assigned_platform} (${b.boarding_gate}) is now open for boarding. Keep your QR ticket ready.`,
-            metadata: {
-              scheduleId,
-              bookingRef: b.booking_ref,
-              trainNumber: snap.trainNumber,
-              platform: b.assigned_platform,
-              gate: b.boarding_gate,
-            },
-            dedupeKey: `BOARDING_STARTED:${b.id}`,
-          },
-          client
-        );
-
-        emitUserEvent(b.user_id, 'BOOKING_UPDATED', {
-          bookingId: b.id,
-          journeyState: 'BOARDING',
-          boardingStatus: 'OPEN',
-        });
+      if (!targetStop) {
+        const err = new Error('Target station stop not found on this train run') as Error & { statusCode: number };
+        err.statusCode = 404;
+        throw err;
       }
+
+      await this.openStopBoardingInTx(client, run, targetStop, triggeredBy);
+
+      const snap = (await this.fetchJoinedRunSnapshot(client, targetRunId))!;
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'BOARDING_STARTED',
+        targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+        payload: {
+          trainRunId: snap.trainRunId,
+          scheduleId: snap.scheduleId,
+          runDate: snap.runDate,
+          runMode: snap.runMode,
+          telemetrySource: snap.telemetrySource,
+          simulation: snap,
+        },
+      });
+      return snap;
     });
 
-    const updated = (await this.getSnapshot(scheduleId))!;
-    emitScheduleEvent(scheduleId, 'BOARDING_STARTED', { simulation: updated });
     return updated;
   }
 
@@ -378,72 +914,105 @@ export class TrainSimulatorEngine {
     scheduleId: number,
     delayMinutes: number,
     reason = 'Signal clearance speed restriction',
-    triggeredBy = 'OPERATIONS'
+    triggeredBy = 'OPERATIONS',
+    scope?: RunScopeOptions
   ): Promise<SimulationStateSnapshot> {
-    const snap = await this.getSnapshot(scheduleId);
-    if (!snap) throw new Error(`Schedule ${scheduleId} not found`);
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
 
-    const stops = await this.getStops(scheduleId);
-    const schedRes = await query<{ duration_minutes: number }>(
-      'SELECT duration_minutes FROM schedules WHERE id = $1',
-      [scheduleId]
-    );
-    const totalDur = schedRes.rows[0]?.duration_minutes ?? 127;
-    const kin = this.computeKinematics(stops, snap.elapsedSimMinutes, delayMinutes, totalDur);
+    const updated = await withTransactionRetry(async (client) => {
+      const cur = await client.query<JoinedRunRow>(
+        `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+         FROM train_runs tr
+         JOIN trains t ON t.id = tr.train_id
+         JOIN schedules s ON s.id = tr.schedule_id
+         WHERE tr.id = $1 FOR UPDATE OF tr`,
+        [targetRunId]
+      );
+      if (cur.rowCount === 0) throw new Error(`Train run ${targetRunId} not found`);
+      const run = cur.rows[0];
+      const stops = await this.getRunStopsTx(client, targetRunId);
 
-    await withTransaction(async (client) => {
+      // Propagate delay down all stops not yet departed
+      for (const st of stops) {
+        if (st.stop_status !== 'DEPARTED') {
+          const nextEstArr = st.scheduled_arrival_min + delayMinutes;
+          const nextEstDep = st.scheduled_departure_min + delayMinutes;
+          st.estimated_arrival_min = nextEstArr;
+          st.estimated_departure_min = nextEstDep;
+          await client.query(
+            `UPDATE train_run_stops
+             SET estimated_arrival_min = $2,
+                 estimated_departure_min = $3
+             WHERE id = $1`,
+            [st.id, nextEstArr, nextEstDep]
+          );
+        }
+      }
+
+      const kin = this.computeKinematics(stops, Number(run.elapsed_sim_minutes));
       await client.query(
-        `UPDATE simulation_states
+        `UPDATE train_runs
          SET delay_minutes = $2,
              eta_next_station_min = $3,
              eta_destination_min = $4,
              updated_at = NOW()
-         WHERE schedule_id = $1`,
-        [scheduleId, delayMinutes, kin.etaNextStationMin, kin.etaDestinationMin]
+         WHERE id = $1`,
+        [targetRunId, delayMinutes, kin.etaNextStationMin, kin.etaDestinationMin]
       );
 
       await client.query(
-        `INSERT INTO simulation_events (schedule_id, train_id, event_type, payload, triggered_by)
-         VALUES ($1, $2, 'TRAIN_DELAYED', $3, $4)`,
-        [scheduleId, snap.trainId, JSON.stringify({ delayMinutes, reason }), triggeredBy]
+        `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+         VALUES ($1, $2, $3, 'TRAIN_DELAYED', $4, $5)`,
+        [
+          run.schedule_id,
+          run.id,
+          run.train_id,
+          JSON.stringify({ trainRunId: parseInt(String(run.id), 10), delayMinutes, reason }),
+          triggeredBy,
+        ]
       );
 
-      const bookings = await client.query<{ id: string; user_id: string; booking_ref: string }>(
-        `SELECT id, user_id, booking_ref FROM bookings
-         WHERE schedule_id = $1 AND journey_state NOT IN ('COMPLETED', 'CANCELLED')`,
-        [scheduleId]
-      );
-
-      for (const b of bookings.rows) {
-        await createNotification(
-          {
-            userId: b.user_id,
-            bookingId: b.id,
-            trainId: snap.trainId,
-            eventType: 'TRAIN_DELAYED',
-            title: `Schedule Update • +${delayMinutes} min Delay`,
-            body: `Train ${snap.trainNumber} (${snap.trainName}) is running ${delayMinutes} min behind schedule. Reason: ${reason}.`,
-            metadata: {
-              scheduleId,
-              trainNumber: snap.trainNumber,
-              trainName: snap.trainName,
-              delayMinutes,
-              reason,
-              etaDestinationMin: kin.etaDestinationMin,
-            },
-            dedupeKey: `TRAIN_DELAYED:${b.id}:${delayMinutes}`,
-          },
-          client
-        );
-      }
+      const snap = (await this.fetchJoinedRunSnapshot(client, targetRunId))!;
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'RAILWAY_RUN_DELAY_UPDATED',
+        targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+        payload: {
+          trainRunId: snap.trainRunId,
+          scheduleId: snap.scheduleId,
+          trainId: run.train_id,
+          trainNumber: run.train_number,
+          trainName: run.train_name,
+          sandboxResetCount: run.sandbox_reset_count,
+          runDate: snap.runDate,
+          runMode: snap.runMode,
+          telemetrySource: snap.telemetrySource,
+          delayMinutes,
+          reason,
+          etaDestinationMin: snap.etaDestinationMin,
+          simulation: snap,
+        },
+      });
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'TRAIN_DELAYED',
+        targetRooms: [`schedule:${snap.scheduleId}`, `run:${snap.trainRunId}`, 'operations'],
+        payload: {
+          trainRunId: snap.trainRunId,
+          scheduleId: snap.scheduleId,
+          runDate: snap.runDate,
+          runMode: snap.runMode,
+          telemetrySource: snap.telemetrySource,
+          simulation: snap,
+          delayMinutes,
+          reason,
+        },
+      });
+      return snap;
     });
 
-    const updated = (await this.getSnapshot(scheduleId))!;
-    emitScheduleEvent(scheduleId, 'TRAIN_DELAYED', {
-      simulation: updated,
-      delayMinutes,
-      reason,
-    });
     return updated;
   }
 
@@ -452,121 +1021,316 @@ export class TrainSimulatorEngine {
     newPlatform: number,
     newGate?: string,
     triggeredBy = 'OPERATIONS',
-    stationCode?: string
+    stationCode?: string,
+    scope?: RunScopeOptions,
+    txClient?: PoolClient
   ): Promise<SimulationStateSnapshot> {
-    const snap = await this.getSnapshot(scheduleId);
-    if (!snap) throw new Error(`Schedule ${scheduleId} not found`);
-
-    const gateLabel = newGate || `G-${newPlatform}`;
+    const runId = scope?.trainRunId ?? (await this.resolveTargetRunId(scheduleId, scope));
     const normalizedStation = stationCode?.trim().toUpperCase();
 
-    await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE simulation_states
-         SET active_platform = $2, updated_at = NOW()
-         WHERE schedule_id = $1`,
-        [scheduleId, newPlatform]
+    const exec = async (client: PoolClient) => {
+      const cur = await client.query<JoinedRunRow>(
+        `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+         FROM train_runs tr
+         JOIN trains t ON t.id = tr.train_id
+         JOIN schedules s ON s.id = tr.schedule_id
+         WHERE tr.id = $1 FOR UPDATE OF tr`,
+        [runId]
       );
+      if (cur.rowCount === 0) throw new Error(`Train run ${runId} not found`);
+      const run = cur.rows[0];
+      const stops = await this.getRunStopsTx(client, runId);
+      const targetStop = normalizedStation
+        ? stops.find((st) => st.station_code === normalizedStation)
+        : stops[0];
+
+      const resolvedGate =
+        newGate ||
+        (targetStop ? `${targetStop.assigned_gate.split('-').slice(0, 2).join('-')}-${newPlatform}` : `G-${newPlatform}`);
+
+      if (targetStop) {
+        await client.query(
+          `UPDATE train_run_stops SET assigned_platform = $2, assigned_gate = $3 WHERE id = $1`,
+          [targetStop.id, newPlatform, resolvedGate]
+        );
+      }
+
+      if (!targetStop || targetStop.stop_sequence === 1) {
+        await client.query(`UPDATE train_runs SET active_platform = $2, updated_at = NOW() WHERE id = $1`, [
+          runId,
+          newPlatform,
+        ]);
+      } else {
+        await client.query(`UPDATE train_runs SET updated_at = NOW() WHERE id = $1`, [runId]);
+      }
 
       await client.query(
-        `INSERT INTO simulation_events (schedule_id, train_id, event_type, payload, triggered_by)
-         VALUES ($1, $2, 'PLATFORM_CHANGED', $3, $4)`,
+        `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+         VALUES ($1, $2, $3, 'PLATFORM_CHANGED', $4, $5)`,
         [
-          scheduleId,
-          snap.trainId,
+          run.schedule_id,
+          run.id,
+          run.train_id,
           JSON.stringify({
+            trainRunId: parseInt(String(run.id), 10),
             newPlatform,
-            newGate: gateLabel,
-            stationCode: normalizedStation ?? null,
+            newGate: resolvedGate,
+            stationCode: targetStop?.station_code ?? normalizedStation ?? null,
           }),
           triggeredBy,
         ]
       );
 
-      const bookings = await client.query<{
-        id: string;
-        user_id: string;
-        booking_ref: string;
-        origin_code: string;
-      }>(
-        `SELECT b.id, b.user_id, b.booking_ref, st.default_boarding_gate_prefix as origin_code
-         FROM bookings b
-         JOIN stations st ON st.id = b.origin_station_id
-         WHERE b.schedule_id = $1
-           AND b.journey_state NOT IN ('ONBOARD', 'ARRIVING', 'COMPLETED', 'CANCELLED')
-           AND ($2::text IS NULL OR st.code = $2)`,
-        [scheduleId, normalizedStation ?? null]
-      );
+      const snap = (await this.fetchJoinedRunSnapshot(client, runId))!;
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'RAILWAY_PLATFORM_REASSIGNED',
+        targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+        payload: {
+          trainRunId: snap.trainRunId,
+          scheduleId: snap.scheduleId,
+          trainId: run.train_id,
+          trainNumber: run.train_number,
+          trainName: run.train_name,
+          sandboxResetCount: run.sandbox_reset_count,
+          runDate: snap.runDate,
+          runMode: snap.runMode,
+          telemetrySource: snap.telemetrySource,
+          stopSequence: targetStop?.stop_sequence,
+          stationCode: targetStop?.station_code ?? normalizedStation,
+          newPlatform,
+          newGate: resolvedGate,
+        },
+      });
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'PLATFORM_CHANGED',
+        targetRooms: [`schedule:${snap.scheduleId}`, `run:${snap.trainRunId}`, 'operations'],
+        payload: {
+          trainRunId: snap.trainRunId,
+          scheduleId: snap.scheduleId,
+          runDate: snap.runDate,
+          runMode: snap.runMode,
+          telemetrySource: snap.telemetrySource,
+          simulation: snap,
+          newPlatform,
+          newGate: resolvedGate,
+          stationCode: targetStop?.station_code ?? normalizedStation,
+        },
+      });
+      return snap;
+    };
 
-      for (const b of bookings.rows) {
-        const resolvedGate = newGate || `${b.origin_code}-${newPlatform}`;
-        await client.query(
-          `UPDATE bookings
-           SET assigned_platform = $2, boarding_gate = $3, updated_at = NOW()
-           WHERE id = $1`,
-          [b.id, newPlatform, resolvedGate]
-        );
-
-        await createNotification(
-          {
-            userId: b.user_id,
-            bookingId: b.id,
-            trainId: snap.trainId,
-            eventType: 'PLATFORM_CHANGED',
-            title: `Platform Changed → Platform ${newPlatform}`,
-            body: `Train ${snap.trainNumber} now departs from Platform ${newPlatform} (Gate ${resolvedGate}). Station navigation has been updated.`,
-            metadata: {
-              scheduleId,
-              bookingRef: b.booking_ref,
-              trainNumber: snap.trainNumber,
-              newPlatform,
-              newGate: resolvedGate,
-            },
-            dedupeKey: `PLATFORM_CHANGED:${b.id}:${newPlatform}:${resolvedGate}`,
-          },
-          client
-        );
-
-        emitUserEvent(b.user_id, 'BOOKING_UPDATED', {
-          bookingId: b.id,
-          assignedPlatform: newPlatform,
-          boardingGate: resolvedGate,
-        });
-      }
-    });
-
-    const updated = (await this.getSnapshot(scheduleId))!;
-    emitScheduleEvent(scheduleId, 'PLATFORM_CHANGED', {
-      simulation: updated,
-      newPlatform,
-      newGate: gateLabel,
-    });
-    return updated;
+    if (txClient) {
+      return exec(txClient);
+    }
+    return withTransactionRetry(exec);
   }
 
-  /**
-   * Advances simulation deterministically by `deltaSimMinutes` (used by background tick & tests).
-   */
-  async advanceSimulation(
-    scheduleId: number,
-    deltaSimMinutes: number
-  ): Promise<SimulationStateSnapshot> {
-    const snap = await this.getSnapshot(scheduleId);
-    if (!snap) throw new Error(`Schedule ${scheduleId} not found`);
-
-    const stops = await this.getStops(scheduleId);
-    const schedRes = await query<{ duration_minutes: number }>(
-      'SELECT duration_minutes FROM schedules WHERE id = $1',
-      [scheduleId]
+  private async advanceRunInTx(
+    client: PoolClient,
+    runId: number,
+    deltaSimMinutes: number,
+    triggeredBy = 'SIMULATOR'
+  ): Promise<{ snapshot: RailwayRunSnapshot; stopEventsEmitted: number }> {
+    const cur = await client.query<JoinedRunRow>(
+      `SELECT tr.*, t.train_number, t.train_name, s.duration_minutes
+       FROM train_runs tr
+       JOIN trains t ON t.id = tr.train_id
+       JOIN schedules s ON s.id = tr.schedule_id
+       WHERE tr.id = $1 FOR UPDATE OF tr`,
+      [runId]
     );
-    const totalDur = schedRes.rows[0]?.duration_minutes ?? 127;
+    if (cur.rowCount === 0) throw new Error(`Train run ${runId} not found`);
+    const run = cur.rows[0];
+    const stops = await this.getRunStopsTx(client, runId);
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const baseDep = first?.scheduled_departure_min ?? 360;
+    const effectiveSpan = Math.max(1, (last?.estimated_arrival_min ?? baseDep + 127) - baseDep);
 
-    const nextElapsed = Math.min(totalDur, snap.elapsedSimMinutes + Math.max(0, deltaSimMinutes));
-    const kin = this.computeKinematics(stops, nextElapsed, snap.delayMinutes, totalDur);
+    const prevElapsed = Number(run.elapsed_sim_minutes);
+    const nextElapsed = Math.min(effectiveSpan, prevElapsed + Math.max(0, deltaSimMinutes));
+    const kin = this.computeKinematics(stops, nextElapsed);
 
-    let nextPhase: SimulationStateSnapshot['phase'] = 'EN_ROUTE';
-    let nextBoardingStatus: BoardingStatus = snap.boardingStatus === 'NOT_STARTED' ? 'OPEN' : snap.boardingStatus;
-    let isRunning = snap.isRunning;
+    let stopEventsEmitted = 0;
+
+    // Evaluate all stop window & movement milestones chronologically within (prevElapsed, nextElapsed]
+    for (let i = 0; i < stops.length; i++) {
+      const st = stops[i];
+      const isOrigin = i === 0;
+      const isTerminus = i === stops.length - 1;
+      const arrRel = st.estimated_arrival_min - baseDep;
+      const depRel = st.estimated_departure_min - baseDep;
+
+      // 1. Stop boarding window opening (for non-terminus stops)
+      if (!isTerminus) {
+        const openAt = isOrigin ? 0 : Math.max(0, depRel - 20);
+        const closingAt = Math.max(openAt, depRel - 3);
+        const departAt = isOrigin ? Math.max(depRel, 2) : depRel;
+
+        if (
+          st.boarding_window_status === 'NOT_OPEN' &&
+          nextElapsed >= openAt &&
+          nextElapsed < departAt
+        ) {
+          st.boarding_window_status = 'OPEN';
+          await client.query(
+            `UPDATE train_run_stops SET boarding_window_status = 'OPEN' WHERE id = $1`,
+            [st.id]
+          );
+          await enqueueOutboxEvent(client, {
+            aggregateType: 'TRAIN_RUN',
+            aggregateId: String(run.id),
+            eventType: 'RAILWAY_BOARDING_WINDOW_CHANGED',
+            targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+            payload: {
+              trainRunId: parseInt(String(run.id), 10),
+              scheduleId: run.schedule_id,
+              trainId: run.train_id,
+              trainNumber: run.train_number,
+              trainName: run.train_name,
+              sandboxResetCount: run.sandbox_reset_count,
+              stopSequence: st.stop_sequence,
+              stationCode: st.station_code,
+              platform: st.assigned_platform,
+              gate: st.assigned_gate,
+              windowStatus: 'OPEN',
+              triggeredBy,
+            },
+          });
+          stopEventsEmitted += 1;
+        }
+
+        if (
+          st.boarding_window_status === 'OPEN' &&
+          nextElapsed >= closingAt &&
+          nextElapsed < departAt
+        ) {
+          st.boarding_window_status = 'CLOSING_SOON';
+          await client.query(
+            `UPDATE train_run_stops SET boarding_window_status = 'CLOSING_SOON' WHERE id = $1`,
+            [st.id]
+          );
+        }
+      }
+
+      // 2. Approaching & Arrival transitions for stops >= 2
+      if (!isOrigin) {
+        const approachAt = Math.max(0, Math.min(arrRel - 8, Number((arrRel * 0.85).toFixed(2))));
+        if (st.stop_status === 'PENDING' && nextElapsed >= approachAt) {
+          st.stop_status = 'APPROACHING';
+          await client.query(`UPDATE train_run_stops SET stop_status = 'APPROACHING' WHERE id = $1`, [st.id]);
+
+          const etaStop = Number(Math.max(1, arrRel - Math.min(nextElapsed, arrRel)).toFixed(1));
+          await enqueueOutboxEvent(client, {
+            aggregateType: 'TRAIN_RUN',
+            aggregateId: String(run.id),
+            eventType: 'RAILWAY_RUN_STOP_APPROACHING',
+            targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+            payload: {
+              trainRunId: parseInt(String(run.id), 10),
+              scheduleId: run.schedule_id,
+              trainId: run.train_id,
+              trainNumber: run.train_number,
+              trainName: run.train_name,
+              sandboxResetCount: run.sandbox_reset_count,
+              stopSequence: st.stop_sequence,
+              stationCode: st.station_code,
+              stationName: st.station_name,
+              etaMin: etaStop,
+            },
+          });
+          stopEventsEmitted += 1;
+        }
+
+        if (nextElapsed >= arrRel && st.actual_arrival_min === null) {
+          const actualArr = String(baseDep + arrRel);
+          st.actual_arrival_min = actualArr;
+          st.stop_status = isTerminus ? 'DEPARTED' : 'DWELLING';
+          await client.query(
+            `UPDATE train_run_stops SET actual_arrival_min = $2, stop_status = $3 WHERE id = $1`,
+            [st.id, actualArr, st.stop_status]
+          );
+          await client.query(
+            `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+             VALUES ($1, $2, $3, 'STOP_ARRIVED', $4, $5)`,
+            [
+              run.schedule_id,
+              run.id,
+              run.train_id,
+              JSON.stringify({
+                trainRunId: parseInt(String(run.id), 10),
+                stopSequence: st.stop_sequence,
+                stationCode: st.station_code,
+                stationName: st.station_name,
+              }),
+              triggeredBy,
+            ]
+          );
+          await enqueueOutboxEvent(client, {
+            aggregateType: 'TRAIN_RUN',
+            aggregateId: String(run.id),
+            eventType: 'RAILWAY_RUN_STOP_ARRIVED',
+            targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+            payload: {
+              trainRunId: parseInt(String(run.id), 10),
+              scheduleId: run.schedule_id,
+              trainId: run.train_id,
+              trainNumber: run.train_number,
+              trainName: run.train_name,
+              sandboxResetCount: run.sandbox_reset_count,
+              stopSequence: st.stop_sequence,
+              stationCode: st.station_code,
+              stationName: st.station_name,
+            },
+          });
+          stopEventsEmitted += 1;
+        }
+      }
+
+      // 3. Departure from non-terminus stops (closes only THIS stop's boarding window)
+      if (!isTerminus) {
+        const departAt = isOrigin ? Math.max(depRel, 2) : depRel;
+        if (nextElapsed >= departAt && st.actual_departure_min === null) {
+          const actualDep = String(baseDep + departAt);
+          st.actual_departure_min = actualDep;
+          st.stop_status = 'DEPARTED';
+          st.boarding_window_status = 'CLOSED';
+          await client.query(
+            `UPDATE train_run_stops
+             SET actual_departure_min = $2, stop_status = 'DEPARTED', boarding_window_status = 'CLOSED'
+             WHERE id = $1`,
+            [st.id, actualDep]
+          );
+          await enqueueOutboxEvent(client, {
+            aggregateType: 'TRAIN_RUN',
+            aggregateId: String(run.id),
+            eventType: 'RAILWAY_RUN_STOP_DEPARTED',
+            targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+            payload: {
+              trainRunId: parseInt(String(run.id), 10),
+              scheduleId: run.schedule_id,
+              trainId: run.train_id,
+              trainNumber: run.train_number,
+              stopSequence: st.stop_sequence,
+              stationCode: st.station_code,
+              stationName: st.station_name,
+            },
+          });
+          stopEventsEmitted += 1;
+        }
+      }
+    }
+
+    // Overall run phase & aggregate boarding indicator
+    const currentlyDwelling = stops.some((s, idx) => idx > 0 && idx < stops.length - 1 && s.stop_status === 'DWELLING');
+    let nextPhase: TrainPhase = 'EN_ROUTE';
+    let isRunning = run.is_running;
+    const anyOpenStop = stops.some((s) => s.boarding_window_status === 'OPEN' || s.boarding_window_status === 'CLOSING_SOON');
+    let nextBoardingStatus: BoardingStatus = anyOpenStop ? 'OPEN' : 'COMPLETED';
 
     if (kin.progressRatio >= 1) {
       nextPhase = 'ARRIVED';
@@ -574,166 +1338,145 @@ export class TrainSimulatorEngine {
       isRunning = false;
     } else if (kin.progressRatio >= 0.85 || kin.etaDestinationMin <= 12) {
       nextPhase = 'APPROACHING';
-      nextBoardingStatus = 'COMPLETED';
-    } else if (kin.progressRatio > 0.05) {
-      nextBoardingStatus = 'COMPLETED';
+    } else if (currentlyDwelling) {
+      nextPhase = 'DWELLING';
+    } else if (nextElapsed === 0 && anyOpenStop) {
+      nextPhase = 'BOARDING';
+      nextBoardingStatus = 'OPEN';
+    } else if (nextElapsed === 0 && !anyOpenStop) {
+      nextPhase = run.phase;
+      nextBoardingStatus = run.boarding_status as BoardingStatus;
     }
 
-    await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE train_runs
+       SET elapsed_sim_minutes = $2,
+           progress_ratio = $3,
+           current_km = $4,
+           current_speed_kmh = $5,
+           current_station_code = $6,
+           next_station_code = $7,
+           eta_next_station_min = $8,
+           eta_destination_min = $9,
+           boarding_status = $10,
+           phase = $11,
+           is_running = $12,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [
+        run.id,
+        nextElapsed,
+        kin.progressRatio,
+        kin.currentKm,
+        kin.currentSpeedKmh,
+        kin.currentStationCode,
+        kin.nextStationCode,
+        kin.etaNextStationMin,
+        kin.etaDestinationMin,
+        nextBoardingStatus,
+        nextPhase,
+        isRunning,
+      ]
+    );
+
+    const updatedSnap = (await this.fetchJoinedRunSnapshot(client, run.id))!;
+
+    if (nextPhase === 'APPROACHING' && run.phase !== 'APPROACHING') {
       await client.query(
-        `UPDATE simulation_states
-         SET elapsed_sim_minutes = $2,
-             progress_ratio = $3,
-             current_km = $4,
-             current_speed_kmh = $5,
-             current_station_code = $6,
-             next_station_code = $7,
-             eta_next_station_min = $8,
-             eta_destination_min = $9,
-             boarding_status = $10,
-             phase = $11,
-             is_running = $12,
-             updated_at = NOW()
-         WHERE schedule_id = $1`,
+        `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+         VALUES ($1, $2, $3, 'DESTINATION_APPROACHING', $4, $5)`,
         [
-          scheduleId,
-          nextElapsed,
-          kin.progressRatio,
-          kin.currentKm,
-          kin.currentSpeedKmh,
-          kin.currentStationCode,
-          kin.nextStationCode,
-          kin.etaNextStationMin,
-          kin.etaDestinationMin,
-          nextBoardingStatus,
-          nextPhase,
-          isRunning,
+          run.schedule_id,
+          run.id,
+          run.train_id,
+          JSON.stringify({ nextStationCode: kin.nextStationCode, etaMin: kin.etaDestinationMin }),
+          triggeredBy,
         ]
       );
-
-      // Handle DESTINATION_APPROACHING event
-      if (nextPhase === 'APPROACHING' && snap.phase !== 'APPROACHING') {
-        await client.query(
-          `INSERT INTO simulation_events (schedule_id, train_id, event_type, payload)
-           VALUES ($1, $2, 'DESTINATION_APPROACHING', $3)`,
-          [scheduleId, snap.trainId, JSON.stringify({ nextStationCode: kin.nextStationCode, etaMin: kin.etaDestinationMin })]
-        );
-
-        const onboardBookings = await client.query<{
-          id: string;
-          user_id: string;
-          dest_name: string;
-          dest_code: string;
-        }>(
-          `SELECT b.id, b.user_id, st.name as dest_name, st.code as dest_code
-           FROM bookings b
-           JOIN stations st ON st.id = b.destination_station_id
-           WHERE b.schedule_id = $1 AND b.journey_state = 'ONBOARD'`,
-          [scheduleId]
-        );
-
-        for (const b of onboardBookings.rows) {
-          await transitionBookingState(
-            client,
-            b.id,
-            'ARRIVING',
-            `Approaching destination ${b.dest_name}`,
-            'TRAIN_SIMULATOR'
-          );
-          await createNotification(
-            {
-              userId: b.user_id,
-              bookingId: b.id,
-              trainId: snap.trainId,
-              eventType: 'DESTINATION_APPROACHING',
-              title: `Approaching ${b.dest_name}`,
-              body: `Train ${snap.trainNumber} will arrive at ${b.dest_name} in ~${Math.max(1, Math.round(kin.etaDestinationMin))} min. Please prepare your belongings.`,
-              metadata: {
-                scheduleId,
-                trainNumber: snap.trainNumber,
-                destCode: b.dest_code,
-                destName: b.dest_name,
-                etaDestinationMin: kin.etaDestinationMin,
-              },
-              dedupeKey: `DESTINATION_APPROACHING:${b.id}`,
-            },
-            client
-          );
-          emitUserEvent(b.user_id, 'BOOKING_UPDATED', { bookingId: b.id, journeyState: 'ARRIVING' });
-        }
-      }
-
-      // Handle JOURNEY_COMPLETED event
-      if (nextPhase === 'ARRIVED' && snap.phase !== 'ARRIVED') {
-        await client.query(
-          `INSERT INTO simulation_events (schedule_id, train_id, event_type, payload)
-           VALUES ($1, $2, 'JOURNEY_COMPLETED', $3)`,
-          [scheduleId, snap.trainId, JSON.stringify({ arrivedAt: new Date().toISOString() })]
-        );
-
-        const activeBookings = await client.query<{
-          id: string;
-          user_id: string;
-          dest_name: string;
-          dest_code: string;
-        }>(
-          `SELECT b.id, b.user_id, st.name as dest_name, st.code as dest_code
-           FROM bookings b
-           JOIN stations st ON st.id = b.destination_station_id
-           WHERE b.schedule_id = $1 AND b.journey_state IN ('ONBOARD', 'ARRIVING')`,
-          [scheduleId]
-        );
-
-        for (const b of activeBookings.rows) {
-          await transitionBookingState(
-            client,
-            b.id,
-            'COMPLETED',
-            `Train arrived at ${b.dest_name}`,
-            'TRAIN_SIMULATOR'
-          );
-          await client.query(
-            `UPDATE tickets SET status = 'USED' WHERE booking_id = $1 AND status = 'VALID'`,
-            [b.id]
-          );
-          await createNotification(
-            {
-              userId: b.user_id,
-              bookingId: b.id,
-              trainId: snap.trainId,
-              eventType: 'JOURNEY_COMPLETED',
-              title: `Arrived at ${b.dest_name}`,
-              body: `Thank you for riding PRAVAHA on Train ${snap.trainNumber}. Your journey is now complete.`,
-              metadata: {
-                scheduleId,
-                trainNumber: snap.trainNumber,
-                destCode: b.dest_code,
-                destName: b.dest_name,
-              },
-              dedupeKey: `JOURNEY_COMPLETED:${b.id}`,
-            },
-            client
-          );
-          emitUserEvent(b.user_id, 'BOOKING_UPDATED', { bookingId: b.id, journeyState: 'COMPLETED' });
-        }
-      }
-    });
-
-    const updated = (await this.getSnapshot(scheduleId))!;
-    emitScheduleEvent(scheduleId, 'TRAIN_POSITION_UPDATED', { simulation: updated });
-    if (nextPhase === 'APPROACHING' && snap.phase !== 'APPROACHING') {
-      emitScheduleEvent(scheduleId, 'DESTINATION_APPROACHING', { simulation: updated });
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'DESTINATION_APPROACHING',
+        targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+        payload: {
+          trainRunId: updatedSnap.trainRunId,
+          scheduleId: updatedSnap.scheduleId,
+          runDate: updatedSnap.runDate,
+          runMode: updatedSnap.runMode,
+          telemetrySource: updatedSnap.telemetrySource,
+          simulation: updatedSnap,
+        },
+      });
     }
-    if (nextPhase === 'ARRIVED' && snap.phase !== 'ARRIVED') {
-      emitScheduleEvent(scheduleId, 'JOURNEY_COMPLETED', { simulation: updated });
+
+    if (nextPhase === 'ARRIVED' && run.phase !== 'ARRIVED') {
+      await client.query(
+        `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+         VALUES ($1, $2, $3, 'JOURNEY_COMPLETED', $4, $5)`,
+        [run.schedule_id, run.id, run.train_id, JSON.stringify({ arrivedAt: new Date().toISOString() }), triggeredBy]
+      );
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'RAILWAY_RUN_COMPLETED',
+        targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+        payload: {
+          trainRunId: updatedSnap.trainRunId,
+          scheduleId: updatedSnap.scheduleId,
+          runDate: updatedSnap.runDate,
+          runMode: updatedSnap.runMode,
+          telemetrySource: updatedSnap.telemetrySource,
+          simulation: updatedSnap,
+        },
+      });
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'TRAIN_RUN',
+        aggregateId: String(run.id),
+        eventType: 'JOURNEY_COMPLETED',
+        targetRooms: [`schedule:${run.schedule_id}`, `run:${run.id}`, 'operations'],
+        payload: {
+          trainRunId: updatedSnap.trainRunId,
+          scheduleId: updatedSnap.scheduleId,
+          runDate: updatedSnap.runDate,
+          runMode: updatedSnap.runMode,
+          telemetrySource: updatedSnap.telemetrySource,
+          simulation: updatedSnap,
+        },
+      });
     }
-    return updated;
+
+    return { snapshot: updatedSnap, stopEventsEmitted };
   }
 
-  /** Returns the latest simulation lifecycle events recorded for a train schedule. */
-  async getRecentEvents(scheduleId: number, limit = 20) {
+  async advanceSimulation(
+    scheduleId: number,
+    deltaSimMinutes: number,
+    scope?: RunScopeOptions
+  ): Promise<SimulationStateSnapshot> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+    const { snapshot } = await withTransactionRetry(async (client) =>
+      this.advanceRunInTx(client, targetRunId, deltaSimMinutes, 'SIMULATOR_ADVANCE')
+    );
+
+    emitScheduleTelemetry(snapshot.scheduleId, { simulation: snapshot }, snapshot.trainRunId);
+    return snapshot;
+  }
+
+  async getRecentEvents(scheduleId: number, limit = 20, scope?: RunScopeOptions) {
+    if (scope?.trainRunId || scope?.runDate || scope?.runMode) {
+      const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+      const eventsRes = await query(
+        `SELECT id, train_run_id, event_type, payload, triggered_by, created_at
+         FROM simulation_events
+         WHERE train_run_id = $1
+         ORDER BY created_at DESC LIMIT $2`,
+        [targetRunId, limit]
+      );
+      return eventsRes.rows;
+    }
+
     const eventsRes = await query(
-      `SELECT id, event_type, payload, triggered_by, created_at
+      `SELECT id, train_run_id, event_type, payload, triggered_by, created_at
        FROM simulation_events
        WHERE schedule_id = $1
        ORDER BY created_at DESC LIMIT $2`,
@@ -742,32 +1485,46 @@ export class TrainSimulatorEngine {
     return eventsRes.rows;
   }
 
-  /** Fast-forwards a running or paused simulation to the destination approach point (~88% duration). */
-  async triggerApproach(scheduleId: number): Promise<SimulationStateSnapshot | null> {
-    const snap = await this.getSnapshot(scheduleId);
+  async triggerApproach(scheduleId: number, scope?: RunScopeOptions): Promise<SimulationStateSnapshot | null> {
+    const targetRunId = await this.resolveTargetRunId(scheduleId, scope);
+    const snap = await this.getRunSnapshot(targetRunId);
     if (!snap) return null;
 
     const schedRes = await query<{ duration_minutes: number }>(
       'SELECT duration_minutes FROM schedules WHERE id = $1',
-      [scheduleId]
+      [snap.scheduleId]
     );
-    const totalDur = schedRes.rows[0]?.duration_minutes ?? 127;
+    const totalDur = (schedRes.rows[0]?.duration_minutes ?? 127) + snap.delayMinutes;
     const targetElapsed = Math.round(totalDur * 0.88);
     const delta = Math.max(0.5, targetElapsed - snap.elapsedSimMinutes);
 
-    return this.advanceSimulation(scheduleId, delta);
+    return this.advanceSimulation(snap.scheduleId, delta, { ...scope, trainRunId: targetRunId });
   }
 
   private async tickAllRunning(): Promise<void> {
     if (this.isTicking) return;
     this.isTicking = true;
     try {
-      const res = await pool.query<{ schedule_id: number; speed_multiplier: number }>(
-        `SELECT schedule_id, speed_multiplier FROM simulation_states WHERE is_running = TRUE`
+      // 1. Advance active environment clocks
+      const clocks = await pool.query<ClockRow>(
+        'SELECT * FROM simulation_clock WHERE is_running = TRUE'
       );
-      for (const row of res.rows) {
+      for (const clk of clocks.rows) {
+        const dtSec = Math.min(5, Math.max(0.1, (Date.now() - new Date(clk.last_wall_tick_at).getTime()) / 1000));
+        const deltaMin = (dtSec / 60) * clk.speed_multiplier;
+        await this.advanceClock(clk.environment, deltaMin);
+      }
+
+      // 2. Advance individually started train_runs whose clock is paused
+      const runs = await pool.query<{ id: number; schedule_id: number; speed_multiplier: number }>(
+        `SELECT tr.id, tr.schedule_id, tr.speed_multiplier
+         FROM train_runs tr
+         JOIN simulation_clock sc ON sc.environment = tr.run_mode
+         WHERE tr.is_running = TRUE AND sc.is_running = FALSE`
+      );
+      for (const row of runs.rows) {
         const deltaMin = (env.simulatorTickMs / 60000) * row.speed_multiplier;
-        await this.advanceSimulation(row.schedule_id, deltaMin);
+        await this.advanceSimulation(row.schedule_id, deltaMin, { trainRunId: parseInt(String(row.id), 10) });
       }
     } catch (err) {
       console.error('[Simulator] Tick error:', err);

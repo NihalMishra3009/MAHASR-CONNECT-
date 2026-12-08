@@ -4,9 +4,11 @@ import {
   platformAssignSchema,
   simulatorAdvanceSchema,
   simulatorDelaySchema,
+  simulatorRunScopeSchema,
   simulatorSpeedSchema,
   simulatorStartSchema,
 } from '@pravaha/contracts/schemas';
+import { RunMode } from '@pravaha/contracts';
 import { Router } from 'express';
 import { requireAuth, requireOperations } from '../../middleware/auth';
 import { requireIntParam, requireUuidParam } from '../../middleware/validateParams';
@@ -20,18 +22,22 @@ import { platformDispatchService } from './platformDispatch.service';
 const router = Router();
 router.use(requireAuth, requireOperations);
 
-router.get('/overview', async (_req, res, next) => {
+router.get('/overview', async (req, res, next) => {
   try {
-    const overview = await fleetService.getOverview();
+    const runDate = typeof req.query.date === 'string' ? req.query.date : undefined;
+    const runMode: RunMode | undefined = req.query.runMode === 'SANDBOX' ? 'SANDBOX' : req.query.runMode === 'LIVE' ? 'LIVE' : undefined;
+    const overview = await fleetService.getOverview(runDate, runMode);
     res.json(overview);
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/trains', async (_req, res, next) => {
+router.get('/trains', async (req, res, next) => {
   try {
-    const trains = await fleetService.listTrains();
+    const runDate = typeof req.query.date === 'string' ? req.query.date : undefined;
+    const runMode: RunMode | undefined = req.query.runMode === 'SANDBOX' ? 'SANDBOX' : req.query.runMode === 'LIVE' ? 'LIVE' : undefined;
+    const trains = await fleetService.listTrains(runDate, runMode);
     res.json({ trains });
   } catch (err) {
     next(err);
@@ -41,7 +47,9 @@ router.get('/trains', async (_req, res, next) => {
 router.get('/trains/:scheduleId', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const train = await fleetService.getTrainDetail(scheduleId);
+    const runDate = typeof req.query.date === 'string' ? req.query.date : undefined;
+    const runMode: RunMode | undefined = req.query.runMode === 'SANDBOX' ? 'SANDBOX' : req.query.runMode === 'LIVE' ? 'LIVE' : undefined;
+    const train = await fleetService.getTrainDetail(scheduleId, runDate, runMode);
     if (!train) {
       res.status(404).json({ error: 'Train schedule not found' });
       return;
@@ -55,7 +63,9 @@ router.get('/trains/:scheduleId', requireIntParam('scheduleId'), async (req, res
 router.get('/platforms', async (req, res, next) => {
   try {
     const stationCode = typeof req.query.stationCode === 'string' ? req.query.stationCode : undefined;
-    const data = await platformDispatchService.getPlatforms(stationCode);
+    const runDate = typeof req.query.date === 'string' ? req.query.date : undefined;
+    const runMode: RunMode | undefined = req.query.runMode === 'SANDBOX' ? 'SANDBOX' : req.query.runMode === 'LIVE' ? 'LIVE' : undefined;
+    const data = await platformDispatchService.getPlatforms(stationCode, runDate, runMode);
     res.json(data);
   } catch (err) {
     next(err);
@@ -183,7 +193,11 @@ router.post('/simulator/:scheduleId/start', requireIntParam('scheduleId'), async
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
     const body = simulatorStartSchema.parse(req.body);
-    const simulation = await trainSimulator.startSimulation(scheduleId, body.speedMultiplier);
+    const simulation = await trainSimulator.startSimulation(scheduleId, body.speedMultiplier, {
+      runDate: body.runDate,
+      runMode: body.runMode,
+      trainRunId: body.trainRunId,
+    });
     res.json({ simulation });
   } catch (err) {
     next(err);
@@ -193,7 +207,8 @@ router.post('/simulator/:scheduleId/start', requireIntParam('scheduleId'), async
 router.post('/simulator/:scheduleId/pause', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const simulation = await trainSimulator.pauseSimulation(scheduleId);
+    const scope = simulatorRunScopeSchema.parse(req.body ?? {});
+    const simulation = await trainSimulator.pauseSimulation(scheduleId, scope);
     res.json({ simulation });
   } catch (err) {
     next(err);
@@ -203,7 +218,8 @@ router.post('/simulator/:scheduleId/pause', requireIntParam('scheduleId'), async
 router.post('/simulator/:scheduleId/reset', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const simulation = await trainSimulator.resetSimulation(scheduleId);
+    const scope = simulatorRunScopeSchema.parse(req.body ?? {});
+    const simulation = await trainSimulator.resetSimulation(scheduleId, scope);
     res.json({ simulation });
   } catch (err) {
     next(err);
@@ -213,8 +229,12 @@ router.post('/simulator/:scheduleId/reset', requireIntParam('scheduleId'), async
 router.post('/simulator/:scheduleId/speed', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const { speedMultiplier } = simulatorSpeedSchema.parse(req.body);
-    const simulation = await trainSimulator.setSpeedMultiplier(scheduleId, speedMultiplier);
+    const body = simulatorSpeedSchema.parse(req.body);
+    const simulation = await trainSimulator.setSpeedMultiplier(scheduleId, body.speedMultiplier, {
+      runDate: body.runDate,
+      runMode: body.runMode,
+      trainRunId: body.trainRunId,
+    });
     res.json({ simulation });
   } catch (err) {
     next(err);
@@ -224,7 +244,13 @@ router.post('/simulator/:scheduleId/speed', requireIntParam('scheduleId'), async
 router.post('/simulator/:scheduleId/open-boarding', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const simulation = await trainSimulator.openBoarding(scheduleId, `OPERATOR:${req.user!.userId}`);
+    const scope = simulatorRunScopeSchema.parse(req.body ?? {});
+    const stationCode =
+      typeof req.body?.stationCode === 'string' ? req.body.stationCode.trim().toUpperCase() : undefined;
+    const simulation = await trainSimulator.openBoarding(scheduleId, `OPERATOR:${req.user!.userId}`, {
+      ...scope,
+      stationCode,
+    });
     res.json({ simulation });
   } catch (err) {
     next(err);
@@ -239,7 +265,12 @@ router.post('/simulator/:scheduleId/delay', requireIntParam('scheduleId'), async
       scheduleId,
       body.delayMinutes,
       body.reason,
-      `OPERATOR:${req.user!.userId}`
+      `OPERATOR:${req.user!.userId}`,
+      {
+        runDate: body.runDate,
+        runMode: body.runMode,
+        trainRunId: body.trainRunId,
+      }
     );
     res.json({ simulation });
   } catch (err) {
@@ -250,8 +281,12 @@ router.post('/simulator/:scheduleId/delay', requireIntParam('scheduleId'), async
 router.post('/simulator/:scheduleId/advance', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const { deltaSimMinutes } = simulatorAdvanceSchema.parse(req.body);
-    const simulation = await trainSimulator.advanceSimulation(scheduleId, deltaSimMinutes);
+    const body = simulatorAdvanceSchema.parse(req.body);
+    const simulation = await trainSimulator.advanceSimulation(scheduleId, body.deltaSimMinutes, {
+      runDate: body.runDate,
+      runMode: body.runMode,
+      trainRunId: body.trainRunId,
+    });
     res.json({ simulation });
   } catch (err) {
     next(err);
@@ -261,7 +296,8 @@ router.post('/simulator/:scheduleId/advance', requireIntParam('scheduleId'), asy
 router.post('/simulator/:scheduleId/trigger-approach', requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const updated = await trainSimulator.triggerApproach(scheduleId);
+    const scope = simulatorRunScopeSchema.parse(req.body ?? {});
+    const updated = await trainSimulator.triggerApproach(scheduleId, scope);
     if (!updated) {
       res.status(404).json({ error: 'Schedule simulation not found' });
       return;

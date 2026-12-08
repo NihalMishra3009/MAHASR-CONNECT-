@@ -1,7 +1,7 @@
 import { NotificationEventType } from '@pravaha/contracts';
 import { PoolClient } from 'pg';
-import { query } from '../../db/pool';
-import { emitUserEvent } from '../../realtime/socketServer';
+import { query, withTransaction } from '../../db/pool';
+import { enqueueOutboxEvent } from '../../realtime/outbox';
 
 export type { NotificationEventType };
 
@@ -16,35 +16,53 @@ export interface CreateNotificationInput {
   dedupeKey: string;
 }
 
-/** Inserts an idempotent passenger notification and pushes a user-scoped Socket.IO update. */
+/**
+ * Inserts an idempotent passenger notification and records a post-commit transactional outbox
+ * event (`NOTIFICATION_CREATED`) so no Socket.IO notification ever leaks on rolled-back writes.
+ */
 export async function createNotification(
   input: CreateNotificationInput,
   client?: PoolClient
 ): Promise<{ created: boolean; notification?: Record<string, unknown> }> {
-  const sql = `INSERT INTO notifications (
-      user_id, booking_id, train_id, event_type, title, body, metadata, dedupe_key
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-    ON CONFLICT (user_id, dedupe_key) DO NOTHING
-    RETURNING id, user_id, booking_id, train_id, event_type, title, body, metadata, is_read, dedupe_key, created_at`;
-  const params = [
-    input.userId,
-    input.bookingId ?? null,
-    input.trainId ?? null,
-    input.eventType,
-    input.title,
-    input.body,
-    JSON.stringify(input.metadata ?? {}),
-    input.dedupeKey,
-  ];
-  const res = client ? await client.query(sql, params) : await query(sql, params);
+  const execWithClient = async (txClient: PoolClient) => {
+    const sql = `INSERT INTO notifications (
+        user_id, booking_id, train_id, event_type, title, body, metadata, dedupe_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      RETURNING id, user_id, booking_id, train_id, event_type, title, body, metadata, is_read, dedupe_key, created_at`;
+    const params = [
+      input.userId,
+      input.bookingId ?? null,
+      input.trainId ?? null,
+      input.eventType,
+      input.title,
+      input.body,
+      JSON.stringify(input.metadata ?? {}),
+      input.dedupeKey,
+    ];
+    const res = await txClient.query(sql, params);
+    if (!res.rowCount || res.rowCount === 0) {
+      return { created: false };
+    }
 
-  if (!res.rowCount || res.rowCount === 0) {
-    return { created: false };
+    const notification = res.rows[0];
+    await enqueueOutboxEvent(txClient, {
+      aggregateType: 'COMMUNICATION',
+      aggregateId: String(notification.id),
+      eventType: 'NOTIFICATION_CREATED',
+      targetRooms: [`user:${input.userId}`],
+      payload: {
+        userId: input.userId,
+        notification,
+      },
+    });
+    return { created: true, notification };
+  };
+
+  if (client) {
+    return execWithClient(client);
   }
-
-  const notification = res.rows[0];
-  emitUserEvent(input.userId, 'NOTIFICATION_CREATED', { notification });
-  return { created: true, notification };
+  return withTransaction(execWithClient);
 }
 
 export class NotificationService {

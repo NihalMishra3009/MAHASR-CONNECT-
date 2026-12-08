@@ -354,6 +354,39 @@ export async function seedDatabase(): Promise<void> {
           ) VALUES ($1, $2, FALSE, 120, 0, 0, 0, 0, $3, $4, 15, $5, 0, 1, 'NOT_STARTED', 'SCHEDULED')`,
           [scheduleId, trainId, firstCode, secondCode, def.totalDurationMin]
         );
+
+        for (const runMode of ['LIVE', 'SANDBOX'] as const) {
+          const runRes = await client.query<{ id: number }>(
+            `INSERT INTO train_runs (
+              schedule_id, train_id, run_date, run_mode, is_running, speed_multiplier,
+              elapsed_sim_minutes, progress_ratio, current_km, current_speed_kmh,
+              current_station_code, next_station_code, eta_next_station_min, eta_destination_min,
+              delay_minutes, active_platform, boarding_status, phase
+            ) VALUES ($1, $2, CURRENT_DATE, $3, FALSE, 120, 0, 0, 0, 0, $4, $5, 15, $6, 0, 1, 'NOT_STARTED', 'SCHEDULED')
+            ON CONFLICT (schedule_id, run_date, run_mode) DO UPDATE SET updated_at = train_runs.updated_at
+            RETURNING id`,
+            [scheduleId, trainId, runMode, firstCode, secondCode, def.totalDurationMin]
+          );
+          const runId = runRes.rows[0].id;
+          const depParts = def.departureHHMM.split(':').map((n) => parseInt(n, 10));
+          const baseDepMin = (depParts[0] || 0) * 60 + (depParts[1] || 0);
+          await client.query(
+            `INSERT INTO train_run_stops (
+              train_run_id, station_id, stop_sequence,
+              scheduled_arrival_min, scheduled_departure_min,
+              estimated_arrival_min, estimated_departure_min,
+              assigned_platform, assigned_gate, boarding_window_status, stop_status, distance_km
+            )
+            SELECT $1, ts.station_id, ts.stop_sequence,
+                   $3 + ts.arrival_offset_min, $3 + ts.departure_offset_min,
+                   $3 + ts.arrival_offset_min, $3 + ts.departure_offset_min,
+                   ts.default_platform, ts.default_gate, 'NOT_OPEN', 'PENDING', ts.distance_km
+            FROM train_stops ts
+            WHERE ts.schedule_id = $2
+            ON CONFLICT (train_run_id, stop_sequence) DO NOTHING`,
+            [runId, scheduleId, baseDepMin]
+          );
+        }
       }
     }
 
@@ -426,15 +459,57 @@ export async function seedDatabase(): Promise<void> {
         );
 
         for (const d of dates) {
+          const runInsert = await client.query<{ id: number }>(
+            `INSERT INTO train_runs (
+              schedule_id, train_id, run_date, run_mode, is_running, speed_multiplier,
+              elapsed_sim_minutes, progress_ratio, current_km, current_speed_kmh,
+              eta_next_station_min, eta_destination_min, delay_minutes, active_platform, boarding_status, phase
+            )
+            SELECT s.id, s.train_id, $2::date, 'LIVE', FALSE, 120, 0, 0, 0, 0, 15, s.duration_minutes, 0, 1, 'NOT_STARTED', 'SCHEDULED'
+            FROM schedules s WHERE s.id = $1
+            ON CONFLICT (schedule_id, run_date, run_mode) DO UPDATE SET updated_at = train_runs.updated_at
+            RETURNING id`,
+            [sched.id, d]
+          );
+          const runId = runInsert.rows[0].id;
+          await client.query(
+            `INSERT INTO train_run_stops (
+              train_run_id, station_id, stop_sequence,
+              scheduled_arrival_min, scheduled_departure_min,
+              estimated_arrival_min, estimated_departure_min,
+              assigned_platform, assigned_gate, boarding_window_status, stop_status, distance_km
+            )
+            SELECT $1, ts.station_id, ts.stop_sequence,
+                   (SPLIT_PART(s.departure_time_ist, ':', 1)::int * 60 + SPLIT_PART(s.departure_time_ist, ':', 2)::int) + ts.arrival_offset_min,
+                   (SPLIT_PART(s.departure_time_ist, ':', 1)::int * 60 + SPLIT_PART(s.departure_time_ist, ':', 2)::int) + ts.departure_offset_min,
+                   (SPLIT_PART(s.departure_time_ist, ':', 1)::int * 60 + SPLIT_PART(s.departure_time_ist, ':', 2)::int) + ts.arrival_offset_min,
+                   (SPLIT_PART(s.departure_time_ist, ':', 1)::int * 60 + SPLIT_PART(s.departure_time_ist, ':', 2)::int) + ts.departure_offset_min,
+                   ts.default_platform, ts.default_gate, 'NOT_OPEN', 'PENDING', ts.distance_km
+            FROM train_stops ts
+            JOIN schedules s ON s.id = ts.schedule_id
+            WHERE ts.schedule_id = $2
+            ON CONFLICT (train_run_id, stop_sequence) DO NOTHING`,
+            [runId, sched.id]
+          );
+
+          const stopBoundsRes = await client.query<{ min_seq: number; max_seq: number }>(
+            `SELECT MIN(stop_sequence) as min_seq, MAX(stop_sequence) as max_seq
+             FROM train_stops WHERE schedule_id = $1`,
+            [sched.id]
+          );
+          const originSeq = stopBoundsRes.rows[0]?.min_seq ?? 1;
+          const destSeq = stopBoundsRes.rows[0]?.max_seq ?? 2;
+
           const ref = `MH${sched.id}${d.replace(/-/g, '').slice(4)}${Math.floor(10 + Math.random() * 89)}`;
           const bRes = await client.query<{ id: string }>(
             `INSERT INTO bookings (
-              booking_ref, user_id, schedule_id, origin_station_id, destination_station_id,
+              booking_ref, user_id, schedule_id, train_run_id, origin_station_id, destination_station_id,
+              origin_stop_sequence, destination_stop_sequence,
               travel_date, coach_class, journey_state, total_fare_inr, fare_breakdown,
               assigned_platform, boarding_gate, boarding_status
-            ) VALUES ($1,$2,$3,$4,$5,$6,'STANDARD','BOOKED',18000,'{"illustrative":true}'::jsonb,1,'G-BKC-1','NOT_STARTED')
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'STANDARD','BOOKED',18000,'{"illustrative":true}'::jsonb,1,'G-BKC-1','NOT_STARTED')
             RETURNING id`,
-            [ref, coPassengerId, sched.id, mumId, sbrId, d]
+            [ref, coPassengerId, sched.id, runId, mumId, sbrId, originSeq, destSeq, d]
           );
 
           for (const st of seatsRes.rows) {
@@ -443,6 +518,14 @@ export async function seedDatabase(): Promise<void> {
                VALUES ($1, 'Corridor Passenger', 31, 'OTHER', 'AADHAAR', '4210', $2, $3, $4, 2250)`,
               [bRes.rows[0].id, st.seat_id, st.coach_code, st.seat_number]
             );
+            for (let seg = originSeq; seg < destSeq; seg++) {
+              await client.query(
+                `INSERT INTO booking_seat_segments (train_run_id, seat_id, segment_index, booking_id)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (train_run_id, seat_id, segment_index) DO NOTHING`,
+                [runId, st.seat_id, seg, bRes.rows[0].id]
+              );
+            }
           }
         }
       }

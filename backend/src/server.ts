@@ -5,7 +5,8 @@ import { pool } from './db/pool';
 import { runMigrations } from './db/migrate';
 import { seedDatabase } from './db/seed';
 import { initSocketServer } from './realtime/socketServer';
-import { trainSimulator } from './modules/virtual-railway-engine';
+import { outboxDispatcher } from './realtime/outbox';
+import { getRailwayDataProvider } from './providers/railway';
 
 async function bootstrap() {
   assertSecureProductionConfig();
@@ -14,8 +15,10 @@ async function bootstrap() {
 
   const app = createApp();
   const server = http.createServer(app);
+  const railwayProvider = getRailwayDataProvider();
   initSocketServer(server);
-  trainSimulator.startLoop();
+  await outboxDispatcher.start();
+  await railwayProvider.startIngestion();
 
   server.listen(env.port, '0.0.0.0', () => {
     console.log(`[MAHSR Backend] Listening on http://0.0.0.0:${env.port}`);
@@ -24,7 +27,8 @@ async function bootstrap() {
 
   const shutdown = async () => {
     console.log('[MAHSR Backend] Shutting down gracefully...');
-    trainSimulator.stopLoop();
+    await railwayProvider.stopIngestion();
+    await outboxDispatcher.stop();
     server.close(async () => {
       await pool.end();
       process.exit(0);

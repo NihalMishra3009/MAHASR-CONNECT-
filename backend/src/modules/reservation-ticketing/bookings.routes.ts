@@ -23,7 +23,14 @@ router.post('/lock-seats', requireAuth, async (req, res, next) => {
 router.post('/', requireAuth, async (req, res, next) => {
   try {
     const body = createBookingSchema.parse(req.body);
-    const detail = await reservationService.createBooking(req.user!.userId, body);
+    const headerKey =
+      typeof req.headers['idempotency-key'] === 'string'
+        ? req.headers['idempotency-key'].trim()
+        : undefined;
+    const detail = await reservationService.createBooking(req.user!.userId, {
+      ...body,
+      idempotencyKey: body.idempotencyKey || (headerKey && headerKey.length >= 4 ? headerKey : undefined),
+    });
     res.status(201).json({ booking: detail });
   } catch (err) {
     next(err);

@@ -6,13 +6,17 @@ import {
   computeDistanceRatio,
   computeSegmentKm,
   CORRIDOR_CONSTANTS,
+  RailwayRunSnapshot,
+  RunMode,
+  SimulationStateSnapshot,
   UserRole,
 } from '@pravaha/contracts';
-import { query, withTransaction } from '../../db/pool';
-import { emitOperationsEvent, emitUserEvent } from '../../realtime/socketServer';
+import { query, withTransactionRetry } from '../../db/pool';
+import { getRailwayDataProvider } from '../../providers/railway';
+import { enqueueOutboxEvent } from '../../realtime/outbox';
 import { transitionBookingState } from '../journey-lifecycle';
 import { createNotification } from '../communication';
-import { trainSimulator } from '../virtual-railway-engine';
+import { ensureTrainRunInTx, formatDateOnly } from '../virtual-railway-engine';
 import { createSignedQrTicket, verifySignedQrTicket } from './qrTicket';
 import { HydratedBookingRow, reservationRepository } from './reservation.repository';
 
@@ -31,21 +35,25 @@ function generateBookingRef(): string {
   return code;
 }
 
-function serializeHydratedBooking(r: HydratedBookingRow, sim: Awaited<ReturnType<typeof trainSimulator.getSnapshot>>) {
+function serializeHydratedBooking(
+  r: HydratedBookingRow,
+  sim: SimulationStateSnapshot | RailwayRunSnapshot | null
+) {
   return {
     id: r.id,
     bookingRef: r.booking_ref,
     userId: r.user_id,
+    trainRunId: r.train_run_id,
+    originStopSequence: r.origin_stop_sequence,
+    destinationStopSequence: r.destination_stop_sequence,
+    runMode: r.run_mode ?? 'LIVE',
     scheduleId: r.schedule_id,
     trainId: r.train_id,
     trainNumber: r.train_number,
     trainName: r.train_name,
     serviceType: r.service_type,
     direction: r.direction,
-    travelDate:
-      typeof r.travel_date === 'string'
-        ? r.travel_date.slice(0, 10)
-        : r.travel_date.toISOString().slice(0, 10),
+    travelDate: formatDateOnly(r.travel_date),
     origin: {
       code: r.origin_code,
       name: r.origin_name,
@@ -87,43 +95,101 @@ function serializeHydratedBooking(r: HydratedBookingRow, sim: Awaited<ReturnType
   };
 }
 
+function computeBookingRequestHash(params: {
+  scheduleId: number;
+  originCode: string;
+  destinationCode: string;
+  travelDate: string;
+  coachClass: CoachClass;
+  runMode: RunMode;
+  passengers: Array<{
+    fullName: string;
+    age: number;
+    gender: string;
+    idType: string;
+    idLast4: string;
+    seatId: number;
+    accessibilityNeed: boolean;
+  }>;
+}): string {
+  const canonical = JSON.stringify({
+    scheduleId: params.scheduleId,
+    originCode: params.originCode,
+    destinationCode: params.destinationCode,
+    travelDate: params.travelDate,
+    coachClass: params.coachClass,
+    runMode: params.runMode,
+    passengers: params.passengers.map((p) => ({
+      fullName: p.fullName.trim(),
+      age: p.age,
+      gender: p.gender,
+      idType: p.idType,
+      idLast4: p.idLast4,
+      seatId: p.seatId,
+      accessibilityNeed: Boolean(p.accessibilityNeed),
+    })),
+  });
+  return crypto.createHash('sha256').update(canonical).digest('hex');
+}
+
 export class ReservationService {
-  async lockSeats(userId: string, payload: { scheduleId: number; travelDate: string; seatIds: number[] }) {
-    await withTransaction(async (client) => {
-      await reservationRepository.purgeExpiredLocks(client);
-
-      const bookedSeats = await reservationRepository.findBookedSeatNumbers(
+  async lockSeats(
+    userId: string,
+    payload: {
+      scheduleId: number;
+      travelDate: string;
+      seatIds: number[];
+      originCode?: string;
+      destinationCode?: string;
+      runMode?: RunMode;
+    }
+  ) {
+    const runMode: RunMode = payload.runMode ?? 'LIVE';
+    const lockResult = await withTransactionRetry(async (client) => {
+      const run = await ensureTrainRunInTx(client, payload.scheduleId, payload.travelDate, runMode, true);
+      const bounds = await reservationRepository.resolveRunSegmentBounds(
         client,
-        payload.scheduleId,
-        payload.travelDate,
-        payload.seatIds
+        run.id,
+        payload.originCode,
+        payload.destinationCode
       );
-      if (bookedSeats.length > 0) {
-        throw createHttpError(`Seat(s) already occupied: ${bookedSeats.join(', ')}`, 409);
-      }
 
-      const lockedByOthers = await reservationRepository.findOtherUserLockedSeats(
+      await reservationRepository.purgeExpiredLocks(client);
+      await reservationRepository.lockOrderedTrainSeats(client, run.train_id, payload.seatIds);
+
+      const conflicts = await reservationRepository.findConflictingSegmentSeats(
         client,
-        payload.scheduleId,
-        payload.travelDate,
+        run.id,
         payload.seatIds,
+        bounds.fromSeq,
+        bounds.toSeq,
         userId
       );
-      if (lockedByOthers.length > 0) {
+      if (conflicts.bookedSeatLabels.length > 0) {
+        throw createHttpError(`Seat(s) already occupied: ${conflicts.bookedSeatLabels.join(', ')}`, 409);
+      }
+      if (conflicts.lockedSeatIds.length > 0) {
         throw createHttpError('One or more selected seats are currently held by another passenger', 409);
       }
 
-      await reservationRepository.replaceUserSeatLocks(
-        client,
-        payload.scheduleId,
-        payload.travelDate,
-        payload.seatIds,
-        userId
-      );
+      await reservationRepository.replaceUserSegmentSeatLocks(client, {
+        trainRunId: run.id,
+        scheduleId: payload.scheduleId,
+        travelDate: payload.travelDate,
+        seatIds: payload.seatIds,
+        fromSeq: bounds.fromSeq,
+        toSeq: bounds.toSeq,
+        userId,
+        ttlMinutes: CORRIDOR_CONSTANTS.seatLockTtlMinutes,
+      });
+
+      return { trainRunId: run.id, fromSeq: bounds.fromSeq, toSeq: bounds.toSeq };
     });
 
     return {
       locked: true,
+      trainRunId: lockResult.trainRunId,
+      segmentRange: { fromStopSequence: lockResult.fromSeq, toStopSequence: lockResult.toSeq },
       seatIds: payload.seatIds,
       expiresInSeconds: CORRIDOR_CONSTANTS.seatLockTtlMinutes * 60,
     };
@@ -137,6 +203,8 @@ export class ReservationService {
       destinationCode: string;
       travelDate: string;
       coachClass: CoachClass;
+      idempotencyKey?: string;
+      runMode?: RunMode;
       passengers: Array<{
         fullName: string;
         age: number;
@@ -150,6 +218,7 @@ export class ReservationService {
   ) {
     const originCode = payload.originCode.toUpperCase();
     const destCode = payload.destinationCode.toUpperCase();
+    const runMode: RunMode = payload.runMode ?? 'LIVE';
 
     if (originCode === destCode) {
       throw createHttpError('Origin and destination cannot be the same', 400);
@@ -160,7 +229,44 @@ export class ReservationService {
       throw createHttpError('Duplicate seat assignments in passenger list', 400);
     }
 
-    const bookingId = await withTransaction(async (client) => {
+    const requestHash = payload.idempotencyKey
+      ? computeBookingRequestHash({
+          scheduleId: payload.scheduleId,
+          originCode,
+          destinationCode: destCode,
+          travelDate: payload.travelDate,
+          coachClass: payload.coachClass,
+          runMode,
+          passengers: payload.passengers,
+        })
+      : null;
+
+    const txOutcome = await withTransactionRetry(async (client) => {
+      const run = await ensureTrainRunInTx(client, payload.scheduleId, payload.travelDate, runMode, true);
+
+      if (payload.idempotencyKey) {
+        const existing = await reservationRepository.findExistingBookingByIdempotency(
+          client,
+          userId,
+          payload.idempotencyKey
+        );
+        if (existing) {
+          if (
+            existing.idempotency_payload_hash &&
+            requestHash &&
+            existing.idempotency_payload_hash !== requestHash
+          ) {
+            const conflictErr = createHttpError(
+              'Idempotency key has already been used with a different booking payload',
+              409
+            ) as Error & { statusCode: number; code?: string };
+            conflictErr.code = 'IDEMPOTENCY_KEY_REUSE_MISMATCH';
+            throw conflictErr;
+          }
+          return { bookingId: existing.id, idempotentReplay: true };
+        }
+      }
+
       const schedRes = await client.query<{
         id: number;
         train_id: number;
@@ -174,7 +280,7 @@ export class ReservationService {
                 s.base_fare_standard, s.base_fare_executive, s.base_fare_business
          FROM schedules s
          JOIN trains t ON t.id = s.train_id
-         WHERE s.id = $1 FOR UPDATE`,
+         WHERE s.id = $1`,
         [payload.scheduleId]
       );
       if (schedRes.rowCount === 0) {
@@ -182,67 +288,32 @@ export class ReservationService {
       }
       const sched = schedRes.rows[0];
 
-      const stopsRes = await client.query<{
-        station_id: number;
-        code: string;
-        stop_sequence: number;
-        default_platform: number;
-        default_gate: string;
-        distance_km: string;
-      }>(
-        `SELECT ts.station_id, st.code, ts.stop_sequence, ts.default_platform, ts.default_gate, ts.distance_km
-         FROM train_stops ts
-         JOIN stations st ON st.id = ts.station_id
-         WHERE ts.schedule_id = $1 AND st.code IN ($2, $3)`,
-        [payload.scheduleId, originCode, destCode]
+      const bounds = await reservationRepository.resolveRunSegmentBounds(
+        client,
+        run.id,
+        originCode,
+        destCode
       );
-      const fromStop = stopsRes.rows.find((s) => s.code === originCode);
-      const toStop = stopsRes.rows.find((s) => s.code === destCode);
-      if (!fromStop || !toStop || fromStop.stop_sequence >= toStop.stop_sequence) {
-        throw createHttpError('Selected train does not operate between these stations in this direction', 400);
-      }
 
       await reservationRepository.purgeExpiredLocks(client);
+      const seatMap = await reservationRepository.lockOrderedTrainSeats(client, sched.train_id, seatIds);
 
-      const seatInfoRes = await client.query<{
-        seat_id: number;
-        coach_code: string;
-        coach_class: CoachClass;
-        seat_number: string;
-      }>(
-        `SELECT se.id as seat_id, c.coach_code, c.coach_class, se.seat_number
-         FROM seats se
-         JOIN coaches c ON c.id = se.coach_id
-         WHERE c.train_id = $1 AND se.id = ANY($2::int[])`,
-        [sched.train_id, seatIds]
-      );
-      if (seatInfoRes.rowCount !== seatIds.length) {
-        throw createHttpError('One or more selected seats do not belong to this train', 400);
-      }
-      const seatMap = new Map(seatInfoRes.rows.map((s) => [s.seat_id, s]));
-
-      const bookedSeats = await reservationRepository.findBookedSeatNumbers(
+      const conflicts = await reservationRepository.findConflictingSegmentSeats(
         client,
-        payload.scheduleId,
-        payload.travelDate,
-        seatIds
-      );
-      if (bookedSeats.length > 0) {
-        throw createHttpError(`Seat(s) already booked: ${bookedSeats.join(', ')}`, 409);
-      }
-
-      const lockedOther = await reservationRepository.findOtherUserLockedSeats(
-        client,
-        payload.scheduleId,
-        payload.travelDate,
+        run.id,
         seatIds,
+        bounds.fromSeq,
+        bounds.toSeq,
         userId
       );
-      if (lockedOther.length > 0) {
+      if (conflicts.bookedSeatLabels.length > 0) {
+        throw createHttpError(`Seat(s) already booked: ${conflicts.bookedSeatLabels.join(', ')}`, 409);
+      }
+      if (conflicts.lockedSeatIds.length > 0) {
         throw createHttpError('One or more seats are locked by another passenger', 409);
       }
 
-      const segmentKm = computeSegmentKm(Number(fromStop.distance_km), Number(toStop.distance_km));
+      const segmentKm = computeSegmentKm(bounds.fromDistanceKm, bounds.toDistanceKm);
       const distanceRatio = computeDistanceRatio(segmentKm);
       const fareByClass: Record<CoachClass, number> = {
         STANDARD: sched.base_fare_standard,
@@ -257,28 +328,34 @@ export class ReservationService {
       });
       const fareBreakdown = computeBookingFareBreakdown(seatFares.map((s) => s.fare));
 
-      const simState = await client.query<{ active_platform: number; boarding_status: string }>(
-        `SELECT active_platform, boarding_status FROM simulation_states WHERE schedule_id = $1`,
-        [payload.scheduleId]
-      );
-      const assignedPlatform = fromStop.default_platform;
-      const boardingGate = `${fromStop.default_gate.split('-').slice(0, 2).join('-')}-${assignedPlatform}`;
-      const boardingStatus = simState.rows[0]?.boarding_status ?? 'NOT_STARTED';
+      const assignedPlatform = bounds.assignedPlatform;
+      const boardingGate = bounds.assignedGate;
+      const boardingStatus =
+        bounds.boardingWindowStatus === 'OPEN' || bounds.boardingWindowStatus === 'CLOSING_SOON'
+          ? 'OPEN'
+          : bounds.boardingWindowStatus === 'CLOSED'
+            ? 'COMPLETED'
+            : run.boarding_status;
 
       const bookingRef = generateBookingRef();
       const bRes = await client.query<{ id: string }>(
         `INSERT INTO bookings (
-          booking_ref, user_id, schedule_id, origin_station_id, destination_station_id,
+          booking_ref, user_id, schedule_id, train_run_id,
+          origin_station_id, destination_station_id, origin_stop_sequence, destination_stop_sequence,
           travel_date, coach_class, journey_state, total_fare_inr, fare_breakdown,
-          assigned_platform, boarding_gate, boarding_status, payment_status
-        ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,'BOOKED',$8,$9,$10,$11,$12,'CONFIRMED')
+          assigned_platform, boarding_gate, boarding_status, payment_status,
+          idempotency_key, idempotency_payload_hash
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10,'BOOKED',$11,$12,$13,$14,$15,'CONFIRMED',$16,$17)
         RETURNING id`,
         [
           bookingRef,
           userId,
           payload.scheduleId,
-          fromStop.station_id,
-          toStop.station_id,
+          run.id,
+          bounds.fromStationId,
+          bounds.toStationId,
+          bounds.fromSeq,
+          bounds.toSeq,
           payload.travelDate,
           payload.coachClass,
           fareBreakdown.totalFareInr,
@@ -286,6 +363,8 @@ export class ReservationService {
           assignedPlatform,
           boardingGate,
           boardingStatus,
+          payload.idempotencyKey ?? null,
+          requestHash,
         ]
       );
       const newBookingId = bRes.rows[0].id;
@@ -314,11 +393,21 @@ export class ReservationService {
         );
       }
 
-      await client.query(
-        `DELETE FROM seat_locks
-         WHERE schedule_id = $1 AND travel_date = $2::date AND seat_id = ANY($3::int[])`,
-        [payload.scheduleId, payload.travelDate, seatIds]
-      );
+      await reservationRepository.insertBookingSeatSegments(client, {
+        trainRunId: run.id,
+        bookingId: newBookingId,
+        seatIds,
+        fromSeq: bounds.fromSeq,
+        toSeq: bounds.toSeq,
+      });
+
+      await reservationRepository.consumeOverlappingUserSeatLocks(client, {
+        trainRunId: run.id,
+        seatIds,
+        fromSeq: bounds.fromSeq,
+        toSeq: bounds.toSeq,
+        userId,
+      });
 
       const ticketCode = `TKT-${bookingRef}`;
       const issuedAt = new Date().toISOString();
@@ -356,6 +445,7 @@ export class ReservationService {
           body: `Your seats (${seatLabels.join(', ')}) on Train ${sched.train_number} (${originCode} → ${destCode}) are confirmed.`,
           metadata: {
             bookingRef,
+            trainRunId: run.id,
             trainNumber: sched.train_number,
             originCode,
             destCode,
@@ -366,26 +456,45 @@ export class ReservationService {
         client
       );
 
-      return newBookingId;
+      return { bookingId: newBookingId, idempotentReplay: false };
     });
 
-    return this.getBookingDetail(bookingId, userId);
+    return {
+      ...(await this.getBookingDetail(txOutcome.bookingId, userId))!,
+      idempotentReplay: txOutcome.idempotentReplay,
+    };
   }
 
   async listUserBookings(userId: string) {
     const rows = await reservationRepository.findHydratedBookingsByUser(userId);
-    const scheduleIds = Array.from(new Set(rows.map((r) => r.schedule_id)));
-    const simEntries = await Promise.all(
-      scheduleIds.map(async (sid) => [sid, await trainSimulator.getSnapshot(sid)] as const)
+    const railwayProvider = getRailwayDataProvider();
+    const runIds = Array.from(
+      new Set(rows.map((r) => r.train_run_id).filter((id): id is number => id !== null))
     );
-    const simMap = new Map(simEntries);
-    return rows.map((r) => serializeHydratedBooking(r, simMap.get(r.schedule_id) ?? null));
+    const runEntries = await Promise.all(
+      runIds.map(async (rid) => [rid, await railwayProvider.getRunSnapshot(rid)] as const)
+    );
+    const runMap = new Map(runEntries);
+
+    return rows.map((r) =>
+      serializeHydratedBooking(
+        r,
+        r.train_run_id ? (runMap.get(r.train_run_id) ?? null) : null
+      )
+    );
   }
 
   async getBookingDetail(bookingId: string, userId?: string) {
     const row = await reservationRepository.findHydratedBookingById(bookingId, userId);
     if (!row) return null;
-    const sim = await trainSimulator.getSnapshot(row.schedule_id);
+    const railwayProvider = getRailwayDataProvider();
+    const sim = row.train_run_id
+      ? await railwayProvider.getRunSnapshot(row.train_run_id)
+      : await railwayProvider.getRunSnapshotBySchedule(
+          row.schedule_id,
+          formatDateOnly(row.travel_date),
+          row.run_mode ?? 'LIVE'
+        );
     return serializeHydratedBooking(row, sim);
   }
 
@@ -393,7 +502,7 @@ export class ReservationService {
     const own = await query('SELECT id FROM bookings WHERE id = $1 AND user_id = $2', [bookingId, userId]);
     if (own.rowCount === 0) return null;
 
-    await withTransaction(async (client) => {
+    await withTransactionRetry(async (client) => {
       await transitionBookingState(
         client,
         bookingId,
@@ -401,33 +510,44 @@ export class ReservationService {
         'Passenger arrived at origin station concourse',
         'PASSENGER'
       );
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'BOOKING',
+        aggregateId: bookingId,
+        eventType: 'BOOKING_UPDATED',
+        targetRooms: [`user:${userId}`],
+        payload: { bookingId, userId, journeyState: 'AT_STATION' },
+      });
     });
 
-    const detail = await this.getBookingDetail(bookingId, userId);
-    emitUserEvent(userId, 'BOOKING_UPDATED', { booking: detail });
-    return detail;
+    return this.getBookingDetail(bookingId, userId);
   }
 
   async boardBooking(bookingId: string, operatorUserId: string) {
-    const result = await withTransaction(async (client) => {
+    await withTransactionRetry(async (client) => {
       const bRes = await client.query<{
         id: string;
         user_id: string;
         schedule_id: number;
+        train_run_id: number | null;
         journey_state: string;
         assigned_platform: number;
         boarding_gate: string;
         boarding_status: string;
-        sim_boarding_status: string;
+        sim_boarding_status: string | null;
+        stop_window_status: string | null;
         train_id: number;
         train_number: string;
       }>(
-        `SELECT b.id, b.user_id, b.schedule_id, b.journey_state, b.assigned_platform, b.boarding_gate, b.boarding_status,
-                ss.boarding_status as sim_boarding_status, t.id as train_id, t.train_number
+        `SELECT b.id, b.user_id, b.schedule_id, b.train_run_id, b.journey_state,
+                b.assigned_platform, b.boarding_gate, b.boarding_status,
+                tr.boarding_status as sim_boarding_status,
+                trs.boarding_window_status as stop_window_status,
+                t.id as train_id, t.train_number
          FROM bookings b
          JOIN schedules s ON s.id = b.schedule_id
          JOIN trains t ON t.id = s.train_id
-         LEFT JOIN simulation_states ss ON ss.schedule_id = b.schedule_id
+         LEFT JOIN train_runs tr ON tr.id = b.train_run_id
+         LEFT JOIN train_run_stops trs ON trs.train_run_id = b.train_run_id AND trs.stop_sequence = COALESCE(b.origin_stop_sequence, 1)
          WHERE b.id = $1
          FOR UPDATE OF b`,
         [bookingId]
@@ -438,10 +558,13 @@ export class ReservationService {
       }
 
       const b = bRes.rows[0];
-      const effectiveBoardingStatus = b.sim_boarding_status || b.boarding_status;
-      if (effectiveBoardingStatus === 'NOT_STARTED') {
+      const isStopClosedOrUnopened =
+        b.stop_window_status === 'NOT_OPEN' ||
+        b.stop_window_status === 'CLOSED' ||
+        (!b.stop_window_status && (b.sim_boarding_status || b.boarding_status) === 'NOT_STARTED');
+      if (isStopClosedOrUnopened) {
         throw createHttpError(
-          'Boarding has not opened yet for this train. Open boarding first in Operations Control.',
+          'Boarding has not opened yet for this train stop. Open boarding first in Operations Control.',
           409
         );
       }
@@ -481,26 +604,60 @@ export class ReservationService {
         );
       }
 
-      return b;
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'BOOKING',
+        aggregateId: bookingId,
+        eventType: 'PASSENGER_BOARDED',
+        targetRooms: ['operations', `user:${b.user_id}`],
+        payload: {
+          bookingId,
+          userId: b.user_id,
+          scheduleId: b.schedule_id,
+          ...(b.train_run_id ? { trainRunId: b.train_run_id } : {}),
+          platform: b.assigned_platform,
+          journeyState: 'ONBOARD',
+        },
+      });
     });
 
-    const detail = await this.getBookingDetail(bookingId, result.user_id);
-    emitOperationsEvent(
-      'PASSENGER_BOARDED',
-      {
-        bookingId,
-        scheduleId: result.schedule_id,
-        platform: result.assigned_platform,
-      },
-      result.schedule_id
-    );
-    emitUserEvent(result.user_id, 'PASSENGER_BOARDED', { booking: detail });
+    const detail = await this.getBookingDetail(bookingId);
     return detail;
   }
 
   async cancelBooking(bookingId: string, userId: string) {
-    await withTransaction(async (client) => {
-      const own = await client.query('SELECT id FROM bookings WHERE id = $1 AND user_id = $2', [
+    await withTransactionRetry(async (client) => {
+      const lookup = await client.query<{
+        id: string;
+        train_run_id: number | null;
+        train_id: number;
+      }>(
+        `SELECT b.id, b.train_run_id, s.train_id
+         FROM bookings b
+         JOIN schedules s ON s.id = b.schedule_id
+         WHERE b.id = $1 AND b.user_id = $2`,
+        [bookingId, userId]
+      );
+      if (lookup.rowCount === 0) {
+        throw createHttpError('Booking not found', 404);
+      }
+
+      // Common lock acquisition order shared with /lock-seats and createBooking:
+      // 1) train_runs FOR UPDATE -> 2) ordered seats FOR UPDATE -> 3) bookings FOR UPDATE
+      if (lookup.rows[0].train_run_id) {
+        await client.query(`SELECT id FROM train_runs WHERE id = $1 FOR UPDATE`, [
+          lookup.rows[0].train_run_id,
+        ]);
+      }
+      const paxSeats = await client.query<{ seat_id: number }>(
+        `SELECT seat_id FROM passengers WHERE booking_id = $1`,
+        [bookingId]
+      );
+      const seatIds = paxSeats.rows.map((r) => r.seat_id);
+      if (seatIds.length > 0) {
+        await reservationRepository.lockOrderedTrainSeats(client, lookup.rows[0].train_id, seatIds);
+      }
+
+      const own = await client.query('SELECT id FROM bookings WHERE id = $1 AND user_id = $2 FOR UPDATE', [
         bookingId,
         userId,
       ]);
@@ -516,12 +673,18 @@ export class ReservationService {
         'PASSENGER'
       );
 
+      await reservationRepository.releaseBookingSeatSegments(client, bookingId);
       await client.query(`UPDATE tickets SET status = 'CANCELLED' WHERE booking_id = $1`, [bookingId]);
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'BOOKING',
+        aggregateId: bookingId,
+        eventType: 'BOOKING_UPDATED',
+        targetRooms: [`user:${userId}`],
+        payload: { bookingId, userId, journeyState: 'CANCELLED' },
+      });
     });
 
-    const detail = await this.getBookingDetail(bookingId, userId);
-    emitUserEvent(userId, 'BOOKING_UPDATED', { booking: detail });
-    return detail;
+    return this.getBookingDetail(bookingId, userId);
   }
 
   async requestAssistance(bookingId: string, userId: string, note?: string) {

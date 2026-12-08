@@ -6,13 +6,16 @@ import { pool } from './db/pool';
 import { errorHandler } from './middleware/errorHandler';
 import { authRouter } from './modules/identity-access';
 import { notificationsRouter } from './modules/communication';
+import { ensureJourneyLifecycleConsumersRegistered } from './modules/journey-lifecycle';
 import docsRoutes from './routes/docs';
+import realtimeRoutes from './realtime/realtime.routes';
 import operationsRoutes from './modules/railway-operations/operations.routes';
 import { simulatorRouter } from './modules/virtual-railway-engine';
 import { stationsRouter, trainsRouter } from './modules/corridor-catalog';
 import { bookingsRouter, ticketsRouter } from './modules/reservation-ticketing';
 
 export function createApp() {
+  ensureJourneyLifecycleConsumersRegistered();
   const app = express();
 
   app.use(helmet());
@@ -49,6 +52,7 @@ export function createApp() {
   app.use('/api/bookings', bookingsRouter);
   app.use('/api/tickets', ticketsRouter);
   app.use('/api/notifications', notificationsRouter);
+  app.use('/api/realtime', realtimeRoutes);
   app.use('/api/operations', operationsRoutes);
   app.use('/api/simulator', simulatorRouter);
 

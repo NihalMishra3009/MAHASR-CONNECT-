@@ -207,19 +207,34 @@ class MahsrApiClient {
     return this.request<{ schedule: Record<string, unknown> }>(`/api/trains/${scheduleId}`);
   }
 
-  getSeatMap(scheduleId: number, date: string) {
+  getSeatMap(scheduleId: number, date: string, fromCode?: string, toCode?: string) {
+    const qs = new URLSearchParams({ date });
+    if (fromCode) qs.set('from', fromCode);
+    if (toCode) qs.set('to', toCode);
     return this.request<{ scheduleId: number; travelDate: string; coaches: CoachLayout[] }>(
-      `/api/trains/${scheduleId}/seats?date=${encodeURIComponent(date)}`
+      `/api/trains/${scheduleId}/seats?${qs.toString()}`
     );
   }
 
   // Bookings
-  lockSeats(scheduleId: number, travelDate: string, seatIds: number[]) {
+  lockSeats(
+    scheduleId: number,
+    travelDate: string,
+    seatIds: number[],
+    originCode?: string,
+    destinationCode?: string
+  ) {
     return this.request<{ locked: boolean; seatIds: number[]; expiresInSeconds: number }>(
       '/api/bookings/lock-seats',
       {
         method: 'POST',
-        body: JSON.stringify({ scheduleId, travelDate, seatIds }),
+        body: JSON.stringify({
+          scheduleId,
+          travelDate,
+          seatIds,
+          ...(originCode ? { originCode } : {}),
+          ...(destinationCode ? { destinationCode } : {}),
+        }),
       }
     );
   }
@@ -230,6 +245,7 @@ class MahsrApiClient {
     destinationCode: string;
     travelDate: string;
     coachClass: CoachClass;
+    idempotencyKey?: string;
     passengers: Array<{
       fullName: string;
       age: number;
@@ -244,6 +260,21 @@ class MahsrApiClient {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  getReplayEvents(afterSeq: number) {
+    return this.request<{
+      latestSeq: number;
+      events: Array<{
+        eventId?: string;
+        eventSeq?: number;
+        eventType: string;
+        scheduleId?: number;
+        trainRunId?: number;
+        timestamp: string;
+        payload: Record<string, unknown>;
+      }>;
+    }>(`/api/realtime/events?afterSeq=${Math.max(0, afterSeq)}`);
   }
 
   getBookings() {

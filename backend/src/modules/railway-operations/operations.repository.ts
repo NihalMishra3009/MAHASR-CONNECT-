@@ -1,9 +1,11 @@
+import { RunMode } from '@pravaha/contracts';
 import { query } from '../../db/pool';
 
 export class OperationsRepository {
-  async fetchOverviewRows() {
+  async fetchOverviewRows(runDate: string, runMode: RunMode = 'LIVE') {
     const [trainsRes, bookingsStatsRes, platformsSummaryRes, eventsRes] = await Promise.all([
       query<{
+        train_run_id: number | null;
         schedule_id: number;
         train_id: number;
         train_number: string;
@@ -32,25 +34,30 @@ export class OperationsRepository {
         active_platform: number;
         boarding_status: string;
         phase: string;
+        telemetry_source: string | null;
         sim_updated_at: Date;
       }>(
         `SELECT
+           tr.id as train_run_id,
            s.id as schedule_id, t.id as train_id, t.train_number, t.train_name, t.service_type, t.direction,
            s.departure_time_ist, s.arrival_time_ist, s.duration_minutes,
            r.origin_station_code as origin_code, orig.name as origin_name,
            r.destination_station_code as dest_code, dest.name as dest_name,
-           ts_orig.default_platform as origin_platform, ts_orig.default_gate as origin_gate,
-           ss.is_running, ss.speed_multiplier, ss.progress_ratio, ss.current_km, ss.current_speed_kmh,
-           ss.current_station_code, ss.next_station_code, ss.eta_next_station_min, ss.eta_destination_min,
-           ss.delay_minutes, ss.active_platform, ss.boarding_status, ss.phase, ss.updated_at as sim_updated_at
+           COALESCE(trs_orig.assigned_platform, ts_orig.default_platform) as origin_platform,
+           COALESCE(trs_orig.assigned_gate, ts_orig.default_gate) as origin_gate,
+           tr.is_running, tr.speed_multiplier, tr.progress_ratio, tr.current_km, tr.current_speed_kmh,
+           tr.current_station_code, tr.next_station_code, tr.eta_next_station_min, tr.eta_destination_min,
+           tr.delay_minutes, tr.active_platform, tr.boarding_status, tr.phase, tr.telemetry_source, tr.updated_at as sim_updated_at
          FROM schedules s
          JOIN trains t ON t.id = s.train_id
          JOIN routes r ON r.id = t.route_id
          JOIN stations orig ON orig.code = r.origin_station_code
          JOIN stations dest ON dest.code = r.destination_station_code
          LEFT JOIN train_stops ts_orig ON ts_orig.schedule_id = s.id AND ts_orig.station_id = orig.id
-         LEFT JOIN simulation_states ss ON ss.schedule_id = s.id
-         ORDER BY s.departure_time_ist ASC`
+         LEFT JOIN train_runs tr ON tr.schedule_id = s.id AND tr.run_date = $1::date AND tr.run_mode = $2
+         LEFT JOIN train_run_stops trs_orig ON trs_orig.train_run_id = tr.id AND trs_orig.station_id = orig.id
+         ORDER BY s.departure_time_ist ASC`,
+        [runDate, runMode]
       ),
       query<{
         total_bookings: string;
@@ -70,17 +77,20 @@ export class OperationsRepository {
            COUNT(*) as total_platforms,
            COUNT(*) FILTER (
              WHERE EXISTS (
-               SELECT 1 FROM train_stops ts
-               JOIN simulation_states ss ON ss.schedule_id = ts.schedule_id
-               WHERE ts.station_id = p.station_id
-                 AND ts.default_platform = p.platform_number
-                 AND ss.phase IN ('BOARDING', 'EN_ROUTE', 'APPROACHING')
+               SELECT 1 FROM train_run_stops trs
+               JOIN train_runs tr ON tr.id = trs.train_run_id
+               WHERE tr.run_date = $1::date
+                 AND tr.run_mode = $2
+                 AND trs.station_id = p.station_id
+                 AND trs.assigned_platform = p.platform_number
+                 AND tr.phase IN ('BOARDING', 'EN_ROUTE', 'DWELLING', 'APPROACHING')
              )
            ) as occupied_platforms
-         FROM platforms p`
+         FROM platforms p`,
+        [runDate, runMode]
       ),
       query(
-        `SELECT se.id, se.schedule_id, se.train_id, t.train_number, t.train_name,
+        `SELECT se.id, se.schedule_id, se.train_run_id, se.train_id, t.train_number, t.train_name,
                 se.event_type, se.payload, se.triggered_by, se.created_at
          FROM simulation_events se
          JOIN trains t ON t.id = se.train_id
@@ -91,20 +101,22 @@ export class OperationsRepository {
     return { trainsRes, bookingsStatsRes, platformsSummaryRes, eventsRes };
   }
 
-  async fetchTrainsSummaryRows() {
+  async fetchTrainsSummaryRows(runDate: string, runMode: RunMode = 'LIVE') {
     const res = await query(
       `SELECT
+         tr.id as train_run_id,
          s.id as schedule_id, t.id as train_id, t.train_number, t.train_name, t.service_type,
          t.direction, t.total_coaches, t.max_speed_kmh,
          s.departure_time_ist, s.arrival_time_ist, s.duration_minutes,
          r.origin_station_code as origin_code, orig.name as origin_name,
          r.destination_station_code as dest_code, dest.name as dest_name,
-         ts_orig.default_platform as origin_platform, ts_orig.default_gate as origin_gate,
-         ss.is_running, ss.speed_multiplier, ss.elapsed_sim_minutes, ss.progress_ratio,
-         ss.current_km, ss.current_speed_kmh, ss.current_station_code, ss.next_station_code,
-         ss.eta_next_station_min, ss.eta_destination_min, ss.delay_minutes,
-         ss.active_platform, ss.boarding_status, ss.phase, ss.updated_at as sim_updated_at,
-         (SELECT COUNT(*) FROM bookings b WHERE b.schedule_id = s.id AND b.journey_state != 'CANCELLED') as booking_count,
+         COALESCE(trs_orig.assigned_platform, ts_orig.default_platform) as origin_platform,
+         COALESCE(trs_orig.assigned_gate, ts_orig.default_gate) as origin_gate,
+         tr.is_running, tr.speed_multiplier, tr.elapsed_sim_minutes, tr.progress_ratio,
+         tr.current_km, tr.current_speed_kmh, tr.current_station_code, tr.next_station_code,
+         tr.eta_next_station_min, tr.eta_destination_min, tr.delay_minutes,
+         tr.active_platform, tr.boarding_status, tr.phase, tr.telemetry_source, tr.updated_at as sim_updated_at,
+         COALESCE((SELECT COUNT(*) FROM bookings b WHERE b.train_run_id = tr.id AND b.journey_state != 'CANCELLED'), 0) as booking_count,
          (SELECT COUNT(*) FROM train_stops ts WHERE ts.schedule_id = s.id) as stops_count
        FROM schedules s
        JOIN trains t ON t.id = s.train_id
@@ -112,8 +124,10 @@ export class OperationsRepository {
        JOIN stations orig ON orig.code = r.origin_station_code
        JOIN stations dest ON dest.code = r.destination_station_code
        LEFT JOIN train_stops ts_orig ON ts_orig.schedule_id = s.id AND ts_orig.station_id = orig.id
-       LEFT JOIN simulation_states ss ON ss.schedule_id = s.id
-       ORDER BY s.departure_time_ist ASC`
+       LEFT JOIN train_runs tr ON tr.schedule_id = s.id AND tr.run_date = $1::date AND tr.run_mode = $2
+       LEFT JOIN train_run_stops trs_orig ON trs_orig.train_run_id = tr.id AND trs_orig.station_id = orig.id
+       ORDER BY s.departure_time_ist ASC`,
+      [runDate, runMode]
     );
     return res.rows;
   }

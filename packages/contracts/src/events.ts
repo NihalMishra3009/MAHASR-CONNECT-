@@ -1,10 +1,35 @@
 import type { OperationsEventType } from './enums.js';
 
-export type SocketInboundEventType = OperationsEventType | 'NOTIFICATION_CREATED' | 'BOOKING_UPDATED';
+export type DomainEventType =
+  | OperationsEventType
+  | 'RAILWAY_RUN_STARTED'
+  | 'RAILWAY_RUN_STOP_APPROACHING'
+  | 'RAILWAY_RUN_STOP_ARRIVED'
+  | 'RAILWAY_RUN_STOP_DEPARTED'
+  | 'RAILWAY_BOARDING_WINDOW_CHANGED'
+  | 'RAILWAY_RUN_DELAY_UPDATED'
+  | 'RAILWAY_PLATFORM_REASSIGNED'
+  | 'RAILWAY_RUN_COMPLETED'
+  | 'RAILWAY_RUN_RESET'
+  | 'BOOKING_CREATED'
+  | 'BOOKING_CANCELLED'
+  | 'BOOKING_STATE_CHANGED';
+
+export type SocketInboundEventType =
+  | OperationsEventType
+  | DomainEventType
+  | 'NOTIFICATION_CREATED'
+  | 'BOOKING_UPDATED';
 
 export interface RealtimeEventEnvelope<T extends string = SocketInboundEventType | string> {
+  eventId?: string;
+  eventSeq?: number;
   eventType: T;
   scheduleId?: number;
+  trainRunId?: number;
+  runDate?: string;
+  runMode?: 'LIVE' | 'SANDBOX';
+  telemetrySource?: 'VIRTUAL_ENGINE' | 'EXTERNAL_FEED';
   userId?: string;
   timestamp: string;
   payload: Record<string, unknown>;

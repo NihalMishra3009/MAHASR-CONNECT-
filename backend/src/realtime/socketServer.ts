@@ -1,8 +1,8 @@
+import { DomainEventType, REALTIME_EVENT_CHANNEL } from '@pravaha/contracts';
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { env } from '../config/env';
 import { AuthPayload, verifyAuthToken } from '../middleware/auth';
-import { RealtimeEventType } from '@pravaha/contracts';
 
 let io: SocketIOServer | null = null;
 
@@ -61,6 +61,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       socket.join(`schedule:${initialScheduleId}`);
     }
 
+    const initialRunId = parsePositiveIntId(socket.handshake.query?.trainRunId);
+    if (initialRunId !== null) {
+      socket.join(`run:${initialRunId}`);
+    }
+
     socket.on('subscribe:schedule', (id: number | string) => {
       const scheduleId = parsePositiveIntId(id);
       if (scheduleId !== null) {
@@ -74,6 +79,20 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         socket.leave(`schedule:${scheduleId}`);
       }
     });
+
+    socket.on('subscribe:run', (id: number | string) => {
+      const runId = parsePositiveIntId(id);
+      if (runId !== null) {
+        socket.join(`run:${runId}`);
+      }
+    });
+
+    socket.on('unsubscribe:run', (id: number | string) => {
+      const runId = parsePositiveIntId(id);
+      if (runId !== null) {
+        socket.leave(`run:${runId}`);
+      }
+    });
   });
 
   return io;
@@ -83,31 +102,64 @@ export function getSocketServer(): SocketIOServer | null {
   return io;
 }
 
-export function emitScheduleEvent(
+/** Broadcasts a domain event envelope strictly post-commit to authorized target Socket.IO rooms. */
+export function emitOutboxEnvelope(
+  targetRooms: string[],
+  envelope: Record<string, unknown> & { eventType: string }
+): void {
+  if (!io || targetRooms.length === 0) return;
+  const uniqueRooms = Array.from(new Set(targetRooms));
+  let broadcaster = io.to(uniqueRooms[0]);
+  for (let i = 1; i < uniqueRooms.length; i++) {
+    broadcaster = broadcaster.to(uniqueRooms[i]);
+  }
+  broadcaster.emit(envelope.eventType, envelope);
+  broadcaster.emit(REALTIME_EVENT_CHANNEL, envelope);
+}
+
+/** High-frequency ephemeral train telemetry channel (kept separate from durable business outbox). */
+export function emitScheduleTelemetry(
   scheduleId: number,
-  eventType: RealtimeEventType,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  trainRunId?: number
 ): void {
   if (!io) return;
   const envelope = {
+    eventType: 'TRAIN_POSITION_UPDATED',
+    scheduleId,
+    ...(trainRunId !== undefined ? { trainRunId } : {}),
+    timestamp: new Date().toISOString(),
+    payload,
+  };
+  let target = io.to(`schedule:${scheduleId}`).to('operations');
+  if (trainRunId !== undefined) {
+    target = target.to(`run:${trainRunId}`);
+  }
+  target.emit('TRAIN_POSITION_UPDATED', envelope);
+  target.emit(REALTIME_EVENT_CHANNEL, envelope);
+}
+
+/** Backward-compatible direct emitters used only after commit or explicitly for tests. */
+export function emitScheduleEvent(
+  scheduleId: number,
+  eventType: DomainEventType | string,
+  payload: Record<string, unknown>
+): void {
+  emitOutboxEnvelope([`schedule:${scheduleId}`, 'operations'], {
     eventType,
     scheduleId,
     timestamp: new Date().toISOString(),
     payload,
-  };
-  io.to(`schedule:${scheduleId}`).emit(eventType, envelope);
-  io.to(`schedule:${scheduleId}`).emit('mahsr:event', envelope);
-  io.to('operations').emit('mahsr:event', envelope);
+  });
 }
 
 /** Emits privileged booking/gate payloads strictly to verified OPERATIONS_ADMIN sockets. */
 export function emitOperationsEvent(
-  eventType: RealtimeEventType | 'OPERATIONAL_ANNOUNCEMENT',
+  eventType: DomainEventType | string,
   payload: Record<string, unknown>,
   scheduleId?: number
 ): void {
-  if (!io) return;
-  io.to('operations').emit('mahsr:event', {
+  emitOutboxEnvelope(['operations'], {
     eventType,
     ...(scheduleId !== undefined ? { scheduleId } : {}),
     timestamp: new Date().toISOString(),
@@ -117,16 +169,13 @@ export function emitOperationsEvent(
 
 export function emitUserEvent(
   userId: string,
-  eventType: RealtimeEventType | 'NOTIFICATION_CREATED' | 'BOOKING_UPDATED',
+  eventType: DomainEventType | 'NOTIFICATION_CREATED' | 'BOOKING_UPDATED',
   payload: Record<string, unknown>
 ): void {
-  if (!io) return;
-  const envelope = {
+  emitOutboxEnvelope([`user:${userId}`], {
     eventType,
     userId,
     timestamp: new Date().toISOString(),
     payload,
-  };
-  io.to(`user:${userId}`).emit(eventType, envelope);
-  io.to(`user:${userId}`).emit('mahsr:event', envelope);
+  });
 }

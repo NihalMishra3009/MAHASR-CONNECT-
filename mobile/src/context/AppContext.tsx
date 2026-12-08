@@ -286,6 +286,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubConn = realtimeClient.addConnectionListener((connected) => {
       setIsRealtimeConnected(connected);
       if (connected && token) {
+        const seq = realtimeClient.getLastEventSeq();
+        if (seq > 0) {
+          void apiClient
+            .getReplayEvents(seq)
+            .then((replay) => {
+              if (replay.latestSeq > seq) {
+                realtimeClient.advanceEventSeq(replay.latestSeq);
+              }
+            })
+            .catch(() => {
+              // ignore replay fallback race; full refresh runs immediately below
+            });
+        }
         // Resync last-known state upon reconnection
         void refreshBookings();
         void refreshNotifications();

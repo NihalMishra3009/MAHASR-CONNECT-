@@ -75,6 +75,19 @@ describe('Web Operations Console — Contracts & Client Regression', () => {
       );
       assert.equal(capturedAuthHeader, 'Bearer ops-jwt-test');
       assert.equal(unauthorizedCount, 1);
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            latestSeq: 42,
+            events: [{ eventId: 'evt-1', eventSeq: 42, eventType: 'PLATFORM_CHANGED', timestamp: '2026-12-08T00:00:00Z', payload: {} }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      const replay = await client.getReplayEvents(10);
+      assert.equal(replay.latestSeq, 42);
+      assert.equal(replay.events.length, 1);
     } finally {
       globalThis.fetch = originalFetch;
     }

@@ -14,6 +14,7 @@ class OperationsRealtimeClient {
   private recentEventKeys = new Set<string>();
   private connected = false;
   private activeToken: string | null = null;
+  private lastEventSeq = 0;
 
   connect(token: string) {
     if (!token) return;
@@ -51,8 +52,13 @@ class OperationsRealtimeClient {
 
     this.socket.on(REALTIME_EVENT_CHANNEL, (envelope: RealtimeEventEnvelope) => {
       if (!envelope || !envelope.eventType) return;
-      // Duplicate event guard within short window
-      const dedupeId = `${envelope.eventType}:${envelope.scheduleId ?? ''}:${envelope.timestamp}`;
+      if (typeof envelope.eventSeq === 'number' && envelope.eventSeq > this.lastEventSeq) {
+        this.lastEventSeq = envelope.eventSeq;
+      }
+      // Duplicate event guard using canonical eventId when present
+      const dedupeId =
+        envelope.eventId ||
+        `${envelope.eventType}:${envelope.scheduleId ?? ''}:${envelope.timestamp}`;
       if (this.recentEventKeys.has(dedupeId)) return;
       this.recentEventKeys.add(dedupeId);
       if (this.recentEventKeys.size > 200) {
@@ -78,6 +84,16 @@ class OperationsRealtimeClient {
     return () => {
       this.eventHandlers.delete(handler);
     };
+  }
+
+  getLastEventSeq(): number {
+    return this.lastEventSeq;
+  }
+
+  advanceEventSeq(seq: number) {
+    if (seq > this.lastEventSeq) {
+      this.lastEventSeq = seq;
+    }
   }
 
   onStatusChange(handler: StatusHandler): () => void {

@@ -61,7 +61,12 @@ export const CoachSeatSelectionScreen: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiClient.getSeatMap(train.scheduleId, train.travelDate);
+      const res = await apiClient.getSeatMap(
+        train.scheduleId,
+        train.travelDate,
+        train.origin.code,
+        train.destination.code
+      );
       setCoaches(res.coaches);
       setSelectedCoachCode((prev) => {
         if (prev && res.coaches.some((c) => c.coachCode === prev)) return prev;
@@ -174,20 +179,28 @@ export const CoachSeatSelectionScreen: React.FC = () => {
 
     setSubmitting(true);
     try {
-      // 1. Lock seats to prevent concurrent duplicate booking
-      await apiClient.lockSeats(train.scheduleId, train.travelDate, selectedSeatIds);
+      // 1. Lock segment seats to prevent concurrent duplicate booking
+      await apiClient.lockSeats(
+        train.scheduleId,
+        train.travelDate,
+        selectedSeatIds,
+        train.origin.code,
+        train.destination.code
+      );
 
       // 2. Determine coach class from first selected seat
       const firstEntry = seatLookup.get(selectedSeatIds[0]);
       const coachClass = firstEntry?.coach.coachClass ?? initialClass;
 
-      // 3. Create persistent booking
+      // 3. Create persistent booking with idempotency key
+      const idempotencyKey = `mob-${train.scheduleId}-${train.travelDate}-${selectedSeatIds.join('_')}-${Date.now()}`;
       const res = await apiClient.createBooking({
         scheduleId: train.scheduleId,
         originCode: train.origin.code,
         destinationCode: train.destination.code,
         travelDate: train.travelDate,
         coachClass,
+        idempotencyKey,
         passengers: paxForms.map((p, idx) => ({
           fullName: p.fullName.trim(),
           age: parseInt(p.age, 10),

@@ -29,7 +29,14 @@ router.get('/:scheduleId', requireIntParam('scheduleId'), async (req, res, next)
 router.get('/:scheduleId/seats', optionalAuth, requireIntParam('scheduleId'), async (req, res, next) => {
   try {
     const scheduleId = parseInt(String(req.params.scheduleId), 10);
-    const result = await catalogService.getSeats(scheduleId, req.query.date, req.user?.userId);
+    const result = await catalogService.getSeats(
+      scheduleId,
+      req.query.date,
+      req.user?.userId,
+      req.query.from,
+      req.query.to,
+      req.query.runMode
+    );
     res.json(result);
   } catch (err) {
     next(err);

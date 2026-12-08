@@ -6,7 +6,11 @@ import type {
   LanguageCode,
   NotificationEventType,
   OperationsEventType,
+  RunMode,
   ServiceType,
+  StopBoardingWindow,
+  StopStatus,
+  TelemetrySource,
   TrainPhase,
   UserRole,
 } from './enums.js';
@@ -72,7 +76,69 @@ export interface StationDto {
   accessibilityNotes?: string;
 }
 
+export interface SimulationClockDto {
+  environment: RunMode;
+  activeRunDate: string;
+  simMinutesSinceMidnight: number;
+  speedMultiplier: number;
+  isRunning: boolean;
+  version: number;
+  updatedAt: string;
+}
+
+export interface TrainRunStopSnapshot {
+  id?: number;
+  stopSequence: number;
+  stationId: number;
+  stationCode: string;
+  stationName: string;
+  scheduledArrivalMin: number;
+  scheduledDepartureMin: number;
+  estimatedArrivalMin: number;
+  estimatedDepartureMin: number;
+  actualArrivalMin?: number | null;
+  actualDepartureMin?: number | null;
+  assignedPlatform: number;
+  assignedGate: string;
+  boardingWindowStatus: StopBoardingWindow;
+  stopStatus: StopStatus;
+  distanceKm: number;
+}
+
+export interface RailwayRunSnapshot {
+  trainRunId: number;
+  scheduleId: number;
+  trainId: number;
+  trainNumber: string;
+  trainName: string;
+  runDate: string;
+  runMode: RunMode;
+  isRunning: boolean;
+  speedMultiplier: number;
+  elapsedSimMinutes: number;
+  progressRatio: number;
+  currentKm: number;
+  currentSpeedKmh: number;
+  currentStationCode: string | null;
+  nextStationCode: string | null;
+  etaNextStationMin: number;
+  etaDestinationMin: number;
+  delayMinutes: number;
+  activePlatform: number;
+  boardingStatus: BoardingStatus;
+  phase: TrainPhase;
+  telemetrySource: TelemetrySource;
+  isSimulated: boolean;
+  stops?: TrainRunStopSnapshot[];
+  updatedAt: string;
+}
+
 export interface SimulationStateSnapshot {
+  trainRunId?: number;
+  runDate?: string;
+  runMode?: RunMode;
+  telemetrySource?: TelemetrySource;
+  isSimulated?: boolean;
   scheduleId: number;
   trainId: number;
   trainNumber: string;
@@ -91,6 +157,7 @@ export interface SimulationStateSnapshot {
   activePlatform: number;
   boardingStatus: BoardingStatus;
   phase: TrainPhase;
+  stops?: TrainRunStopSnapshot[];
   updatedAt: string;
 }
 

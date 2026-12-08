@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../../db/pool';
-import { emitOperationsEvent } from '../../realtime/socketServer';
+import { enqueueOutboxEvent } from '../../realtime/outbox';
 import { createNotification, NotificationEventType } from '../communication';
 
 export class AnnouncementsService {
@@ -74,7 +74,7 @@ export class AnnouncementsService {
         conditions.push(`(orig.code = $${params.length} OR dest.code = $${params.length})`);
       }
       if (body.targetAudience === 'DELAY_AFFECTED') {
-        conditions.push(`COALESCE(ss.delay_minutes, 0) > 0`);
+        conditions.push(`COALESCE(tr.delay_minutes, 0) > 0`);
       }
 
       const targetsRes = await client.query<{
@@ -88,7 +88,7 @@ export class AnnouncementsService {
          JOIN schedules s ON s.id = b.schedule_id
          JOIN stations orig ON orig.id = b.origin_station_id
          JOIN stations dest ON dest.id = b.destination_station_id
-         LEFT JOIN simulation_states ss ON ss.schedule_id = b.schedule_id
+         LEFT JOIN train_runs tr ON tr.id = b.train_run_id
          WHERE ${conditions.join(' AND ')}`,
         params
       );
@@ -159,15 +159,24 @@ export class AnnouncementsService {
         }
       }
 
-      return {
+      const payloadOut = {
         id: announcementId,
         ...body,
         deliveredCount,
         createdAt: announcementRes.rows[0].created_at,
       };
+
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'OPS',
+        aggregateId: announcementId,
+        eventType: 'OPERATIONAL_ANNOUNCEMENT',
+        targetRooms: ['operations'],
+        payload: { announcement: payloadOut },
+      });
+
+      return payloadOut;
     });
 
-    emitOperationsEvent('OPERATIONAL_ANNOUNCEMENT', { announcement: result });
     return result;
   }
 }

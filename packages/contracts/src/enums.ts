@@ -13,7 +13,24 @@ export type JourneyState =
 
 export type BoardingStatus = 'NOT_STARTED' | 'OPEN' | 'COMPLETED';
 
-export type TrainPhase = 'SCHEDULED' | 'BOARDING' | 'EN_ROUTE' | 'APPROACHING' | 'ARRIVED';
+export type TrainPhase =
+  | 'SCHEDULED'
+  | 'BOARDING'
+  | 'EN_ROUTE'
+  | 'DWELLING'
+  | 'APPROACHING'
+  | 'ARRIVED'
+  | 'CANCELLED';
+
+export type RunMode = 'LIVE' | 'SANDBOX';
+
+export type TelemetrySource = 'VIRTUAL_ENGINE' | 'EXTERNAL_FEED';
+
+export type StopStatus = 'PENDING' | 'APPROACHING' | 'DWELLING' | 'DEPARTED' | 'SKIPPED';
+
+export type StopBoardingWindow = 'NOT_OPEN' | 'OPEN' | 'CLOSING_SOON' | 'CLOSED';
+
+export type OutboxStatus = 'PENDING' | 'DISPATCHED' | 'FAILED' | 'DEAD_LETTER';
 
 export type CoachClass = 'BUSINESS' | 'EXECUTIVE' | 'STANDARD';
 

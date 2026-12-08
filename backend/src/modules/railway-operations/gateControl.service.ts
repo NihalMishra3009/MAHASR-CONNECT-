@@ -1,6 +1,6 @@
 import { JourneyState } from '@pravaha/contracts';
 import { withTransaction } from '../../db/pool';
-import { emitOperationsEvent, emitUserEvent } from '../../realtime/socketServer';
+import { enqueueOutboxEvent } from '../../realtime/outbox';
 import { transitionBookingState } from '../journey-lifecycle';
 import { createNotification } from '../communication';
 import { verifySignedQrTicket } from '../reservation-ticketing';
@@ -12,6 +12,7 @@ export class GateControlService {
       bookingRef?: string;
       expectedScheduleId?: number;
       gateId?: string;
+      gateStationCode?: string;
       autoOpenBoarding?: boolean;
     },
     operatorUserId: string
@@ -48,7 +49,11 @@ export class GateControlService {
         boarding_gate: string;
         boarding_status: string;
         sim_boarding_status: string | null;
+        stop_window_status: string | null;
+        stop_id: number | null;
+        origin_stop_sequence: number | null;
         train_id: number;
+        train_run_id: number | null;
         train_number: string;
         train_name: string;
         origin_code: string;
@@ -60,9 +65,10 @@ export class GateControlService {
       }>(
         `SELECT
            b.id as booking_id, b.booking_ref, b.user_id, b.schedule_id, b.journey_state,
-           b.assigned_platform, b.boarding_gate, b.boarding_status,
-           ss.boarding_status as sim_boarding_status,
-           t.id as train_id, t.train_number, t.train_name,
+           b.assigned_platform, b.boarding_gate, b.boarding_status, b.origin_stop_sequence,
+           tr.boarding_status as sim_boarding_status,
+           trs.id as stop_id, trs.boarding_window_status as stop_window_status,
+           t.id as train_id, b.train_run_id, t.train_number, t.train_name,
            orig.code as origin_code, dest.code as dest_code,
            tk.id as ticket_id, tk.ticket_code, tk.status as ticket_status, tk.qr_signature
          FROM bookings b
@@ -71,7 +77,8 @@ export class GateControlService {
          JOIN stations orig ON orig.id = b.origin_station_id
          JOIN stations dest ON dest.id = b.destination_station_id
          JOIN tickets tk ON tk.booking_id = b.id
-         LEFT JOIN simulation_states ss ON ss.schedule_id = b.schedule_id
+         LEFT JOIN train_runs tr ON tr.id = b.train_run_id
+         LEFT JOIN train_run_stops trs ON trs.train_run_id = b.train_run_id AND trs.stop_sequence = COALESCE(b.origin_stop_sequence, 1)
          WHERE ${bookingLookupCol === 'ticket_code' ? 'tk.ticket_code = $1' : 'b.booking_ref = $1'}
          FOR UPDATE OF b`,
         [bookingLookupVal]
@@ -102,6 +109,17 @@ export class GateControlService {
         };
       }
 
+      if (
+        body.gateStationCode &&
+        body.gateStationCode.trim().toUpperCase() !== b.origin_code
+      ) {
+        return {
+          outcome: 'NOT_ELIGIBLE_FOR_BOARDING' as const,
+          message: `Ticket boards at ${b.origin_code}, not gate station ${body.gateStationCode.trim().toUpperCase()}`,
+          row: b,
+        };
+      }
+
       if (['ONBOARD', 'ARRIVING', 'COMPLETED'].includes(b.journey_state)) {
         return {
           outcome: 'ALREADY_BOARDED' as const,
@@ -110,28 +128,34 @@ export class GateControlService {
         };
       }
 
-      const effectiveBoarding = b.sim_boarding_status || b.boarding_status;
-      if (effectiveBoarding === 'NOT_STARTED') {
-        if (body.autoOpenBoarding) {
+      const stopWindow = b.stop_window_status;
+      if (stopWindow === 'NOT_OPEN' || (!stopWindow && (b.sim_boarding_status || b.boarding_status) === 'NOT_STARTED')) {
+        if (body.autoOpenBoarding && b.train_run_id) {
+          if (b.stop_id) {
+            await client.query(
+              `UPDATE train_run_stops SET boarding_window_status = 'OPEN' WHERE id = $1`,
+              [b.stop_id]
+            );
+          }
           await client.query(
-            `UPDATE simulation_states
+            `UPDATE train_runs
              SET boarding_status = 'OPEN',
                  phase = CASE WHEN phase = 'SCHEDULED' THEN 'BOARDING' ELSE phase END,
                  updated_at = NOW()
-             WHERE schedule_id = $1`,
-            [b.schedule_id]
+             WHERE id = $1`,
+            [b.train_run_id]
           );
         } else {
           return {
             outcome: 'NOT_ELIGIBLE_FOR_BOARDING' as const,
-            message: `Boarding has not opened yet for Train ${b.train_number}. Open boarding first.`,
+            message: `Boarding has not opened yet for Train ${b.train_number} at ${b.origin_code}. Open boarding first.`,
             row: b,
           };
         }
-      } else if (effectiveBoarding === 'COMPLETED') {
+      } else if (stopWindow === 'CLOSED' || (!stopWindow && b.sim_boarding_status === 'COMPLETED')) {
         return {
           outcome: 'NOT_ELIGIBLE_FOR_BOARDING' as const,
-          message: `Boarding gate is closed for Train ${b.train_number} (train has already departed).`,
+          message: `Boarding gate is closed for Train ${b.train_number} at ${b.origin_code} (train has already departed).`,
           row: b,
         };
       }
@@ -166,10 +190,11 @@ export class GateControlService {
         [b.booking_id, b.ticket_id, usedGate, b.assigned_platform, `OPS_SCAN:${operatorUserId}`]
       );
       await client.query(
-        `INSERT INTO simulation_events (schedule_id, train_id, event_type, payload, triggered_by)
-         VALUES ($1, $2, 'PASSENGER_BOARDED', $3, $4)`,
+        `INSERT INTO simulation_events (schedule_id, train_run_id, train_id, event_type, payload, triggered_by)
+         VALUES ($1, $2, $3, 'PASSENGER_BOARDED', $4, $5)`,
         [
           b.schedule_id,
+          b.train_run_id,
           b.train_id,
           JSON.stringify({ bookingRef: b.booking_ref, gate: usedGate, platform: b.assigned_platform }),
           `OPERATOR:${operatorUserId}`,
@@ -204,6 +229,23 @@ export class GateControlService {
         client
       );
 
+      await enqueueOutboxEvent(client, {
+        aggregateType: 'BOOKING',
+        aggregateId: b.booking_id,
+        eventType: 'PASSENGER_BOARDED',
+        targetRooms: ['operations', `user:${b.user_id}`],
+        payload: {
+          bookingId: b.booking_id,
+          bookingRef: b.booking_ref,
+          userId: b.user_id,
+          scheduleId: b.schedule_id,
+          ...(b.train_run_id ? { trainRunId: b.train_run_id } : {}),
+          platform: b.assigned_platform,
+          gate: usedGate,
+          journeyState: 'ONBOARD',
+        },
+      });
+
       return {
         outcome: 'VALID_BOARDED' as const,
         message: `Boarding approved for ${b.booking_ref} • Train ${b.train_number}`,
@@ -237,22 +279,6 @@ export class GateControlService {
     }
 
     const b = found.row;
-    emitOperationsEvent(
-      'PASSENGER_BOARDED',
-      {
-        bookingId: b.booking_id,
-        bookingRef: b.booking_ref,
-        scheduleId: b.schedule_id,
-        platform: b.assigned_platform,
-        gate: found.usedGate,
-      },
-      b.schedule_id
-    );
-    emitUserEvent(b.user_id, 'PASSENGER_BOARDED', {
-      bookingId: b.booking_id,
-      journeyState: 'ONBOARD',
-      platform: b.assigned_platform,
-    });
 
     return {
       status: 200,
