@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
-  DarkTheme,
+  DefaultTheme,
   NavigationContainer,
   useNavigation,
   useNavigationContainerRef,
@@ -34,14 +34,15 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 const MahsrDarkTheme = {
-  ...DarkTheme,
+  ...DefaultTheme,
   colors: {
-    ...DarkTheme.colors,
+    ...DefaultTheme.colors,
     background: COLORS.bg,
     card: COLORS.bgSecondary,
     text: COLORS.textPrimary,
     border: COLORS.border,
-    primary: COLORS.accent,
+    primary: COLORS.primary,
+    notification: COLORS.error,
   },
 };
 

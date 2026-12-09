@@ -10,6 +10,13 @@ export interface VerifiedFirebasePhone {
   signInProvider: string;
 }
 
+export interface VerifiedFirebaseGoogle {
+  uid: string;
+  email: string;
+  fullName: string;
+  signInProvider: string;
+}
+
 export class FirebaseVerificationError extends Error {
   status: number;
   code: string;
@@ -194,6 +201,69 @@ export async function verifyFirebasePhoneIdToken(
   return {
     uid: decoded.uid,
     phoneNumber,
+    signInProvider,
+  };
+}
+
+/** Verifies a Firebase Google Sign-In ID token via firebase-admin. */
+export async function verifyFirebaseGoogleIdToken(
+  idToken: string
+): Promise<VerifiedFirebaseGoogle> {
+  const runtime = getFirebaseRuntime();
+
+  let decoded: DecodedIdToken;
+  try {
+    decoded = await runtime.auth.verifyIdToken(idToken, runtime.revocationCheckEnabled);
+  } catch (err) {
+    const code = extractFirebaseErrorCode(err);
+    if (code === 'auth/id-token-expired') {
+      throw new FirebaseVerificationError(
+        'Firebase Google session expired. Please sign in again.',
+        401,
+        'FIREBASE_TOKEN_EXPIRED'
+      );
+    }
+    if (code === 'auth/id-token-revoked') {
+      throw new FirebaseVerificationError(
+        'Firebase authentication token has been revoked. Please sign in again.',
+        401,
+        'FIREBASE_TOKEN_REVOKED'
+      );
+    }
+    throw new FirebaseVerificationError(
+      'Invalid or unverifiable Firebase Google authentication token.',
+      401,
+      'FIREBASE_TOKEN_INVALID'
+    );
+  }
+
+  const signInProvider = decoded.firebase?.sign_in_provider ?? '';
+  if (signInProvider !== 'google.com') {
+    throw new FirebaseVerificationError(
+      'Firebase token must originate from Google Sign-In.',
+      401,
+      'FIREBASE_GOOGLE_PROVIDER_REQUIRED'
+    );
+  }
+
+  const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
+  if (!email || decoded.email_verified !== true) {
+    throw new FirebaseVerificationError(
+      'Verified Google email is required to sign in.',
+      401,
+      'FIREBASE_GOOGLE_EMAIL_UNVERIFIED'
+    );
+  }
+
+  const fullName =
+    typeof decoded.name === 'string' && decoded.name.trim().length >= 2
+      ? decoded.name.trim()
+      : email.split('@')[0] || 'PRAVAHA Passenger';
+
+  return {
+    uid: decoded.uid,
+    email,
+    fullName,
     signInProvider,
   };
 }

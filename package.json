@@ -4,6 +4,9 @@
   "private": true,
   "description": "MAHSR Connect — Integrated Digital Passenger Platform for Mumbai-Ahmedabad High-Speed Rail",
   "scripts": {
+    "backend": "npm --prefix backend run dev",
+    "mobile": "cmd /c \"adb -d reverse tcp:4000 tcp:4000 >nul 2>&1 & adb -d shell monkey -p com.mahsrconnect.passenger -c android.intent.category.LAUNCHER 1\"",
+    "mobile:build": "cmd /c \"npm --prefix mobile run build:android && adb -d install -r mobile\\android\\app\\build\\outputs\\apk\\release\\app-release.apk && adb -d reverse tcp:4000 tcp:4000\"",
     "build:contracts": "npm --prefix packages/contracts run build",
     "typecheck:contracts": "npm --prefix packages/contracts run typecheck",
     "dev:backend": "npm --prefix backend run dev",

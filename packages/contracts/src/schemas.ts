@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SIMULATOR_BOUNDS } from './corridor.js';
+import { CORRIDOR_CONSTANTS, SIMULATOR_BOUNDS } from './corridor.js';
 
 // Auth & Preferences Schemas
 export const registerSchema = z.object({
@@ -63,12 +63,17 @@ export const firebasePhoneSchema = z.object({
   preferredLanguage: z.enum(['en', 'hi', 'gu', 'mr']).optional(),
 });
 
+export const firebaseGoogleSchema = z.object({
+  idToken: z.string().min(20),
+  preferredLanguage: z.enum(['en', 'hi', 'gu', 'mr']).optional(),
+});
+
 // Corridor Search Schemas
 export const searchQuerySchema = z.object({
   from: z.string().min(2).max(10),
   to: z.string().min(2).max(10),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  passengers: z.coerce.number().int().min(1).max(6).default(1),
+  passengers: z.coerce.number().int().min(1).max(CORRIDOR_CONSTANTS.maxPassengersPerBooking).default(1),
   serviceType: z.enum(['ALL', 'LIMITED_STOP', 'ALL_STOP', 'EXPRESS_SHUTTLE']).optional(),
 });
 
@@ -76,7 +81,7 @@ export const searchQuerySchema = z.object({
 export const lockSeatsSchema = z.object({
   scheduleId: z.number().int().positive(),
   travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  seatIds: z.array(z.number().int().positive()).min(1).max(6),
+  seatIds: z.array(z.number().int().positive()).min(1).max(CORRIDOR_CONSTANTS.maxPassengersPerBooking),
   originCode: z.string().min(2).max(10).optional(),
   destinationCode: z.string().min(2).max(10).optional(),
   runMode: z.enum(['LIVE', 'SANDBOX']).optional(),
@@ -103,7 +108,7 @@ export const createBookingSchema = z.object({
       })
     )
     .min(1)
-    .max(6),
+    .max(CORRIDOR_CONSTANTS.maxPassengersPerBooking),
 });
 
 export const assistanceSchema = z.object({

@@ -18,6 +18,7 @@ import { LOCALE_BY_LANGUAGE } from '../i18n';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { LanguageCode } from '../types/models';
+import { CORRIDOR_CONSTANTS } from '@pravaha/contracts';
 
 type HomeNavProp = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'HomeTab'>,
@@ -245,7 +246,7 @@ export const HomePlannerScreen: React.FC = () => {
             <Text style={styles.paxSubtitle}>
               {passengers}{' '}
               {passengers === 1 ? t('common.traveler') : t('common.travelers')} •{' '}
-              {t('home.maxSix')}
+              {t('home.maxPassengers', { count: CORRIDOR_CONSTANTS.maxPassengersPerBooking })}
             </Text>
           </View>
           <View style={styles.counterWrap}>
@@ -257,7 +258,11 @@ export const HomePlannerScreen: React.FC = () => {
             </Pressable>
             <Text style={styles.counterValue}>{passengers}</Text>
             <Pressable
-              onPress={() => setPassengers((p) => Math.min(6, p + 1))}
+              onPress={() =>
+                setPassengers((p) =>
+                  Math.min(CORRIDOR_CONSTANTS.maxPassengersPerBooking, p + 1)
+                )
+              }
               style={styles.counterBtn}
             >
               <Ionicons name="add" size={18} color={COLORS.textPrimary} />

@@ -1,4 +1,5 @@
 import {
+  firebaseGoogleSchema,
   firebasePhoneSchema,
   guestSchema,
   loginSchema,
@@ -13,7 +14,9 @@ import { AuthServiceError, authService } from './auth.service';
 import {
   FirebaseVerificationError,
   getFirebaseAuthStatus,
+  VerifiedFirebaseGoogle,
   VerifiedFirebasePhone,
+  verifyFirebaseGoogleIdToken,
   verifyFirebasePhoneIdToken,
 } from './firebaseAuth';
 import {
@@ -27,6 +30,7 @@ export interface OtpDeps {
   getProviderName: () => string;
   sendSms: (phoneE164: string, otpCode: string) => Promise<void>;
   verifyFirebaseIdToken?: (idToken: string) => Promise<VerifiedFirebasePhone>;
+  verifyFirebaseGoogleIdToken?: (idToken: string) => Promise<VerifiedFirebaseGoogle>;
   getFirebaseStatus?: () => {
     enabled: boolean;
     projectId: string;
@@ -53,10 +57,12 @@ export function createAuthRouter(
     getProviderName: getConfiguredSmsProvider,
     sendSms: sendOtpSms,
     verifyFirebaseIdToken: verifyFirebasePhoneIdToken,
+    verifyFirebaseGoogleIdToken: verifyFirebaseGoogleIdToken,
     getFirebaseStatus: getFirebaseAuthStatus,
   }
 ): Router {
   const verifyFirebase = otpDeps.verifyFirebaseIdToken ?? verifyFirebasePhoneIdToken;
+  const verifyFirebaseGoogle = otpDeps.verifyFirebaseGoogleIdToken ?? verifyFirebaseGoogleIdToken;
   const firebaseStatusFn = otpDeps.getFirebaseStatus ?? getFirebaseAuthStatus;
   const router = Router();
 
@@ -163,6 +169,25 @@ export function createAuthRouter(
       res.status(200).json({
         ...result,
         authProvider: 'firebase',
+      });
+    } catch (err) {
+      handleAuthError(err, res, next);
+    }
+  });
+
+  router.post('/firebase-google', async (req, res, next) => {
+    try {
+      const body = firebaseGoogleSchema.parse(req.body);
+      const verified = await verifyFirebaseGoogle(body.idToken);
+      const result = await authService.findOrCreateGoogleUserSession({
+        email: verified.email,
+        fullName: verified.fullName,
+        preferredLanguage: body.preferredLanguage,
+      });
+
+      res.status(200).json({
+        ...result,
+        authProvider: 'firebase-google',
       });
     } catch (err) {
       handleAuthError(err, res, next);

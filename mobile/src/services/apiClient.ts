@@ -171,6 +171,19 @@ class MahsrApiClient {
     );
   }
 
+  authenticateWithFirebaseGoogle(payload: {
+    idToken: string;
+    preferredLanguage?: LanguageCode;
+  }) {
+    return this.request<{ token: string; user: UserProfile; authProvider: 'firebase-google' }>(
+      '/api/auth/firebase-google',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
   getMe() {
     return this.request<{ user: UserProfile }>('/api/auth/me');
   }

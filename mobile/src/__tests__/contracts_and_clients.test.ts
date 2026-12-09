@@ -5,6 +5,12 @@ import {
   CORRIDOR_CONSTANTS,
   REALTIME_EVENT_CHANNEL,
 } from '@pravaha/contracts';
+import {
+  createBookingSchema,
+  firebaseGoogleSchema,
+  lockSeatsSchema,
+  searchQuerySchema,
+} from '@pravaha/contracts/schemas';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -50,6 +56,57 @@ describe('Mobile Passenger App — Contracts, Pricing & Auth Guard Regression', 
     assert.equal(
       breakdown.totalFareInr,
       breakdown.baseFareTotal + breakdown.convenienceFee + breakdown.gstInr
+    );
+  });
+
+  it('uses the shared 12-passenger booking limit across contracts and Zod schemas', () => {
+    assert.equal(CORRIDOR_CONSTANTS.maxPassengersPerBooking, 12);
+    for (const count of [1, 6, 7, 12]) {
+      assert.equal(
+        searchQuerySchema.safeParse({ from: 'MUM', to: 'SBR', passengers: count }).success,
+        true
+      );
+      const seatIds = Array.from({ length: count }, (_, idx) => idx + 1);
+      assert.equal(
+        lockSeatsSchema.safeParse({
+          scheduleId: 1,
+          travelDate: '2029-12-01',
+          seatIds,
+        }).success,
+        true
+      );
+      assert.equal(
+        createBookingSchema.safeParse({
+          scheduleId: 1,
+          originCode: 'MUM',
+          destinationCode: 'SBR',
+          travelDate: '2029-12-01',
+          coachClass: 'STANDARD',
+          passengers: seatIds.map((seatId, idx) => ({
+            fullName: `Passenger ${idx + 1}`,
+            age: 28,
+            gender: 'MALE',
+            seatId,
+          })),
+        }).success,
+        true
+      );
+    }
+    assert.equal(
+      searchQuerySchema.safeParse({ from: 'MUM', to: 'SBR', passengers: 13 }).success,
+      false
+    );
+    assert.equal(
+      lockSeatsSchema.safeParse({
+        scheduleId: 1,
+        travelDate: '2029-12-01',
+        seatIds: Array.from({ length: 13 }, (_, idx) => idx + 1),
+      }).success,
+      false
+    );
+    assert.equal(
+      firebaseGoogleSchema.safeParse({ idToken: 'a'.repeat(24), preferredLanguage: 'en' }).success,
+      true
     );
   });
 

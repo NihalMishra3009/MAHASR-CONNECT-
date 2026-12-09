@@ -60,6 +60,27 @@ export class AuthRepository {
     return res.rows[0]?.id ?? null;
   }
 
+  async findNonGuestByEmail(email: string) {
+    const res = await query(
+      `SELECT ${USER_PUBLIC_COLUMNS}
+       FROM users
+       WHERE is_guest = FALSE AND LOWER(COALESCE(email, '')) = $1
+       LIMIT 1`,
+      [email]
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async createGooglePassenger(email: string, fullName: string, preferredLanguage: string) {
+    const res = await query(
+      `INSERT INTO users (email, full_name, is_guest, role, preferred_language)
+       VALUES ($1, $2, FALSE, 'PASSENGER', $3)
+       RETURNING ${USER_PUBLIC_COLUMNS}`,
+      [email, fullName, preferredLanguage]
+    );
+    return res.rows[0];
+  }
+
   async createEmailPassenger(params: {
     email: string;
     phone: string | null;

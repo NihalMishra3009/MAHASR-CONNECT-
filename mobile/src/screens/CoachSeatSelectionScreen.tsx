@@ -3,7 +3,7 @@ import { computeBookingFareBreakdown } from '@pravaha/contracts';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -47,6 +47,13 @@ export const CoachSeatSelectionScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const attemptIdempotencyRef = useRef<string | null>(null);
+  const seatSelectionKey = selectedSeatIds.join('_');
+
+  useEffect(() => {
+    attemptIdempotencyRef.current = null;
+  }, [train.scheduleId, train.travelDate, seatSelectionKey]);
 
   const [paxForms, setPaxForms] = useState<PassengerFormItem[]>(() =>
     Array.from({ length: passengerCount }, (_, idx) => ({
@@ -154,6 +161,7 @@ export const CoachSeatSelectionScreen: React.FC = () => {
   }, [selectedSeatIds, seatLookup, train.classes, activeCoach, passengerCount]);
 
   const handleConfirmBooking = async () => {
+    if (submittingRef.current) return;
     setError(null);
     if (selectedSeatIds.length !== passengerCount) {
       setError(t('seatSelection.errors.selectSeats', { count: passengerCount }));
@@ -177,6 +185,7 @@ export const CoachSeatSelectionScreen: React.FC = () => {
       }
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       // 1. Lock segment seats to prevent concurrent duplicate booking
@@ -192,15 +201,17 @@ export const CoachSeatSelectionScreen: React.FC = () => {
       const firstEntry = seatLookup.get(selectedSeatIds[0]);
       const coachClass = firstEntry?.coach.coachClass ?? initialClass;
 
-      // 3. Create persistent booking with idempotency key
-      const idempotencyKey = `mob-${train.scheduleId}-${train.travelDate}-${selectedSeatIds.join('_')}-${Date.now()}`;
+      // 3. Create persistent booking with attempt-stable idempotency key
+      if (!attemptIdempotencyRef.current) {
+        attemptIdempotencyRef.current = `mob-${train.scheduleId}-${train.travelDate}-${selectedSeatIds.join('_')}-${Date.now()}`;
+      }
       const res = await apiClient.createBooking({
         scheduleId: train.scheduleId,
         originCode: train.origin.code,
         destinationCode: train.destination.code,
         travelDate: train.travelDate,
         coachClass,
-        idempotencyKey,
+        idempotencyKey: attemptIdempotencyRef.current,
         passengers: paxForms.map((p, idx) => ({
           fullName: p.fullName.trim(),
           age: parseInt(p.age, 10),
@@ -212,14 +223,38 @@ export const CoachSeatSelectionScreen: React.FC = () => {
         })),
       });
 
+      if (res.booking.paymentStatus !== 'CONFIRMED') {
+        attemptIdempotencyRef.current = null;
+        await Promise.all([refreshBookings(), refreshNotifications()]);
+        navigation.reset({
+          index: 1,
+          routes: [
+            { name: 'MainTabs', params: { screen: 'TicketsTab' } },
+            { name: 'BookingConfirmation', params: { bookingId: res.booking.id } },
+          ],
+        });
+        return;
+      }
+
+      attemptIdempotencyRef.current = null;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      await Promise.all([refreshBookings(), refreshNotifications()]);
-      navigation.replace('BookingConfirmation', { bookingId: res.booking.id });
+      await Promise.all([
+        refreshBookings(),
+        refreshNotifications({ announceConfirmedBookingId: res.booking.id }),
+      ]);
+      navigation.reset({
+        index: 1,
+        routes: [
+          { name: 'MainTabs', params: { screen: 'HomeTab' } },
+          { name: 'BookingConfirmation', params: { bookingId: res.booking.id } },
+        ],
+      });
     } catch (e) {
       setError((e as Error).message);
       // Reload seat map in case another passenger took the seat
       await loadSeatMap();
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -622,8 +657,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.accent,
   },
   seatOccupied: {
-    backgroundColor: '#101822',
-    borderColor: '#1B2836',
+    backgroundColor: COLORS.border,
+    borderColor: COLORS.controlBorder,
     opacity: 0.45,
   },
   seatNumText: {

@@ -2,9 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, AppState, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
 import { ScreenContainer } from '../components/ScreenContainer';
@@ -12,6 +12,13 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useApp } from '../context/AppContext';
 import { LANGUAGE_META } from '../i18n';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
+import {
+  DevicePermissionState,
+  getDevicePermissionState,
+  openDeviceAppSettings,
+  requestLocationPermissionWithRecovery,
+  requestNotificationPermissionWithRecovery,
+} from '../services/permissionOnboarding';
 import { COLORS, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { AccessibilityPrefs, NotificationPrefs } from '../types/models';
 
@@ -25,6 +32,25 @@ export const ProfileSettingsScreen: React.FC = () => {
   const navigation = useNavigation<ProfileNav>();
   const { user, language, setLanguage, updatePreferences, signOut, unreadCount } = useApp();
   const [saving, setSaving] = useState(false);
+  const [permissions, setPermissions] = useState<DevicePermissionState | null>(null);
+
+  const syncPermissions = useCallback(async () => {
+    try {
+      setPermissions(await getDevicePermissionState());
+    } catch {
+      // Ignore permission query failures on unsupported platforms
+    }
+  }, []);
+
+  useEffect(() => {
+    void syncPermissions();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void syncPermissions();
+      }
+    });
+    return () => sub.remove();
+  }, [syncPermissions]);
 
   const toggleNotif = async (key: keyof NotificationPrefs, val: boolean) => {
     setSaving(true);
@@ -163,6 +189,71 @@ export const ProfileSettingsScreen: React.FC = () => {
         ))}
       </AppCard>
 
+      {/* Device Permissions */}
+      <AppCard>
+        <Text style={styles.cardHeading}>{t('profile.permissionsHeading')}</Text>
+        <View style={styles.switchRow}>
+          <View style={styles.permMeta}>
+            <Text style={styles.switchLabel}>{t('profile.notifPermissionLabel')}</Text>
+            <Text style={styles.permStatus}>
+              {permissions?.notificationsGranted
+                ? t('profile.permissionEnabled')
+                : t('profile.permissionOff')}
+            </Text>
+          </View>
+          <AppButton
+            title={
+              permissions?.notificationsGranted
+                ? t('profile.permissionSettingsBtn')
+                : permissions?.notificationsCanAskAgain === false
+                  ? t('profile.permissionSettingsBtn')
+                  : t('profile.permissionEnableBtn')
+            }
+            variant="secondary"
+            compact
+            onPress={() => {
+              if (permissions?.notificationsGranted || permissions?.notificationsCanAskAgain === false) {
+                void openDeviceAppSettings();
+              } else {
+                void requestNotificationPermissionWithRecovery().finally(() => {
+                  void syncPermissions();
+                });
+              }
+            }}
+          />
+        </View>
+        <View style={[styles.switchRow, styles.menuLast]}>
+          <View style={styles.permMeta}>
+            <Text style={styles.switchLabel}>{t('profile.locationPermissionLabel')}</Text>
+            <Text style={styles.permStatus}>
+              {permissions?.locationGranted
+                ? t('profile.permissionEnabled')
+                : t('profile.permissionOptional')}
+            </Text>
+          </View>
+          <AppButton
+            title={
+              permissions?.locationGranted
+                ? t('profile.permissionSettingsBtn')
+                : permissions?.locationCanAskAgain === false
+                  ? t('profile.permissionSettingsBtn')
+                  : t('profile.permissionEnableBtn')
+            }
+            variant="secondary"
+            compact
+            onPress={() => {
+              if (permissions?.locationGranted || permissions?.locationCanAskAgain === false) {
+                void openDeviceAppSettings();
+              } else {
+                void requestLocationPermissionWithRecovery().finally(() => {
+                  void syncPermissions();
+                });
+              }
+            }}
+          />
+        </View>
+      </AppCard>
+
       {/* Help & About */}
       <AppCard>
         <Pressable
@@ -274,6 +365,15 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     flex: 1,
     paddingRight: SPACING.md,
+  },
+  permMeta: {
+    flex: 1,
+    paddingRight: SPACING.md,
+  },
+  permStatus: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   menuRow: {
     flexDirection: 'row',

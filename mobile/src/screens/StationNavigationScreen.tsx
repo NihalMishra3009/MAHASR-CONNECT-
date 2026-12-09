@@ -367,8 +367,8 @@ export const StationNavigationScreen: React.FC = () => {
 
         <View style={styles.svgBox}>
           <Svg width="100%" height={205} viewBox="0 0 740 340">
-            <Rect x={14} y={14} width={712} height={312} rx={12} fill="#101C2A" stroke="#253D52" strokeWidth={2} />
-            <SvgText x={28} y={38} fill="#9AAAB8" fontSize={14} fontWeight="bold">
+            <Rect x={14} y={14} width={712} height={312} rx={12} fill={COLORS.bgSecondary} stroke={COLORS.border} strokeWidth={2} />
+            <SvgText x={28} y={38} fill={COLORS.textSecondary} fontSize={14} fontWeight="bold">
               {`${station.code} ILLUSTRATIVE GRAPH • PF ${targetPlatform} (${targetGate})${firstPax ? ` • COACH ${firstPax.coachCode}` : ''}`}
             </SvgText>
 
@@ -386,7 +386,7 @@ export const StationNavigationScreen: React.FC = () => {
                     y1={fn.y}
                     x2={tn.x}
                     y2={tn.y}
-                    stroke={edge.isTemporarilyClosed || !edge.isOperational ? '#E74C3C' : '#263D52'}
+                    stroke={edge.isTemporarilyClosed || !edge.isOperational ? COLORS.error : COLORS.border}
                     strokeWidth={edge.isTemporarilyClosed ? 3 : 1.5}
                     strokeDasharray={edge.isTemporarilyClosed ? '5,4' : undefined}
                   />
@@ -404,7 +404,7 @@ export const StationNavigationScreen: React.FC = () => {
                   y1={pt.y}
                   x2={nxt.x}
                   y2={nxt.y}
-                  stroke={isDone ? '#69D6B0' : '#5AB2F7'}
+                  stroke={isDone ? COLORS.success : COLORS.brandBlue}
                   strokeWidth={4}
                   strokeDasharray={stepFreeOnly ? '6,4' : undefined}
                 />
@@ -420,14 +420,14 @@ export const StationNavigationScreen: React.FC = () => {
                     cx={pt.x}
                     cy={pt.y}
                     r={isCurrent ? 11 : 7}
-                    fill={isCurrent ? '#69D6B0' : isDest ? '#F5B041' : '#203448'}
-                    stroke="#FFFFFF"
+                    fill={isCurrent ? COLORS.success : isDest ? COLORS.warning : COLORS.controlBorder}
+                    stroke={COLORS.controlBorder}
                     strokeWidth={isCurrent ? 2.5 : 1}
                   />
                   <SvgText
                     x={pt.x}
                     y={pt.y + 22}
-                    fill={isCurrent ? '#69D6B0' : '#CBD5E1'}
+                    fill={isCurrent ? COLORS.success : COLORS.textSecondary}
                     fontSize={10}
                     fontWeight="bold"
                     textAnchor="middle"
@@ -552,7 +552,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warningMuted,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: 'rgba(245,176,65,0.4)',
+    borderColor: 'rgba(146,64,14,0.4)',
     padding: SPACING.md,
   },
   protoText: {

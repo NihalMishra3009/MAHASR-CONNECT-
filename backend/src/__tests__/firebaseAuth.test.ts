@@ -12,7 +12,10 @@ const realApp = createApp();
 
 describe('Firebase Phone Authentication API', () => {
   const testPhone = '+916505559876';
+  const testGoogleEmail = 'pravaha.firebase.google.test@example.com';
   const fakeValidToken = 'eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.eyJzdWIiOiJmaXJlYmFzZS11aWQifQ.sig';
+  const fakeGoogleToken = 'eyJhbGciOiJSUzI1NiIsImtpZCI6Imdvb2dsZSJ9.eyJzdWIiOiJnb29nbGUtdWlkIn0.sig';
+  const opsGoogleToken = 'opsgoogle.header.payload.signature';
 
   const stubApp = express();
   stubApp.use(express.json());
@@ -55,17 +58,47 @@ describe('Firebase Phone Authentication API', () => {
           'FIREBASE_TOKEN_INVALID'
         );
       },
+      verifyFirebaseGoogleIdToken: async (idToken: string) => {
+        if (idToken === fakeGoogleToken) {
+          return {
+            uid: 'firebase-google-uid-001',
+            email: testGoogleEmail,
+            fullName: 'Meera Shah',
+            signInProvider: 'google.com',
+          };
+        }
+        if (idToken === opsGoogleToken) {
+          return {
+            uid: 'firebase-google-ops-001',
+            email: 'ops.control@mahsr-demo.in',
+            fullName: 'Ops User',
+            signInProvider: 'google.com',
+          };
+        }
+        if (idToken.startsWith('unverified.')) {
+          throw new FirebaseVerificationError(
+            'Verified Google email is required to sign in.',
+            401,
+            'FIREBASE_GOOGLE_EMAIL_UNVERIFIED'
+          );
+        }
+        throw new FirebaseVerificationError(
+          'Invalid Google token.',
+          401,
+          'FIREBASE_TOKEN_INVALID'
+        );
+      },
     })
   );
   stubApp.use(errorHandler);
 
   before(async () => {
     await runMigrations();
-    await query('DELETE FROM users WHERE phone = $1', [testPhone]);
+    await query('DELETE FROM users WHERE phone = $1 OR email = $2', [testPhone, testGoogleEmail]);
   });
 
   after(async () => {
-    await query('DELETE FROM users WHERE phone = $1', [testPhone]);
+    await query('DELETE FROM users WHERE phone = $1 OR email = $2', [testPhone, testGoogleEmail]);
     await pool.end();
   });
 
@@ -137,5 +170,46 @@ describe('Firebase Phone Authentication API', () => {
       .send({ idToken: fakeValidToken });
     assert.equal(secondRes.status, 200);
     assert.equal(secondRes.body.user.id, firstRes.body.user.id);
+  });
+
+  it('rejects unverified/forged Google Firebase tokens and creates/reuses verified Google passengers without privilege escalation', async () => {
+    const badReal = await request(realApp)
+      .post('/api/auth/firebase-google')
+      .send({ idToken: fakeGoogleToken });
+    assert.equal(badReal.status, 401);
+    assert.equal(badReal.body.code, 'FIREBASE_TOKEN_INVALID');
+
+    const unverifiedRes = await request(stubApp)
+      .post('/api/auth/firebase-google')
+      .send({ idToken: 'unverified.header.payload.signature' });
+    assert.equal(unverifiedRes.status, 401);
+    assert.equal(unverifiedRes.body.code, 'FIREBASE_GOOGLE_EMAIL_UNVERIFIED');
+
+    const firstGoogle = await request(stubApp)
+      .post('/api/auth/firebase-google')
+      .send({ idToken: fakeGoogleToken, preferredLanguage: 'hi' });
+    assert.equal(firstGoogle.status, 200);
+    assert.equal(firstGoogle.body.authProvider, 'firebase-google');
+    assert.equal(firstGoogle.body.user.email, testGoogleEmail);
+    assert.equal(firstGoogle.body.user.role, 'PASSENGER');
+    assert.equal(firstGoogle.body.user.preferredLanguage, 'hi');
+
+    const meRes = await request(realApp)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${firstGoogle.body.token}`);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.body.user.id, firstGoogle.body.user.id);
+
+    const secondGoogle = await request(stubApp)
+      .post('/api/auth/firebase-google')
+      .send({ idToken: fakeGoogleToken });
+    assert.equal(secondGoogle.status, 200);
+    assert.equal(secondGoogle.body.user.id, firstGoogle.body.user.id);
+
+    const opsBlocked = await request(stubApp)
+      .post('/api/auth/firebase-google')
+      .send({ idToken: opsGoogleToken });
+    assert.equal(opsBlocked.status, 403);
+    assert.equal(opsBlocked.body.code, 'OPERATIONS_LOGIN_REQUIRED');
   });
 });

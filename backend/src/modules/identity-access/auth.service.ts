@@ -88,6 +88,37 @@ export class AuthService {
     return { token, user };
   }
 
+  async findOrCreateGoogleUserSession(params: {
+    email: string;
+    fullName?: string;
+    preferredLanguage?: LanguageCode;
+  }) {
+    const normalizedEmail = params.email.toLowerCase().trim();
+    const existing = await this.repo.findNonGuestByEmail(normalizedEmail);
+    if (existing && String(existing.role) === 'OPERATIONS_ADMIN') {
+      throw new AuthServiceError(403, {
+        error: 'Operations accounts must sign in with Operations credentials.',
+        code: 'OPERATIONS_LOGIN_REQUIRED',
+      });
+    }
+
+    const userRow =
+      existing ??
+      (await this.repo.createGooglePassenger(
+        normalizedEmail,
+        params.fullName?.trim() || 'PRAVAHA Passenger',
+        params.preferredLanguage ?? 'en'
+      ));
+
+    const user = serializeUser(userRow);
+    const token = signAuthToken({
+      userId: user.id,
+      role: user.role || 'PASSENGER',
+      isGuest: false,
+    });
+    return { token, user };
+  }
+
   async registerPassenger(params: {
     email: string;
     password: string;

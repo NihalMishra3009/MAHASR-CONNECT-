@@ -18,7 +18,7 @@ export const CORRIDOR_CONSTANTS = {
   approachEtaThresholdMin: 12,
   boardingCloseProgressThreshold: 0.05,
   seatLockTtlMinutes: 5,
-  maxPassengersPerBooking: 6,
+  maxPassengersPerBooking: 12,
   qrTicketPrefix: 'MAHSR1.',
 } as const;
 

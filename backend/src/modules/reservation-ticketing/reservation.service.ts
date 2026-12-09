@@ -149,6 +149,15 @@ export class ReservationService {
     }
   ) {
     const runMode: RunMode = payload.runMode ?? 'LIVE';
+    if (
+      payload.seatIds.length < 1 ||
+      payload.seatIds.length > CORRIDOR_CONSTANTS.maxPassengersPerBooking
+    ) {
+      throw createHttpError(
+        `Bookings support between 1 and ${CORRIDOR_CONSTANTS.maxPassengersPerBooking} passengers`,
+        400
+      );
+    }
     const lockResult = await withTransactionRetry(async (client) => {
       const run = await ensureTrainRunInTx(client, payload.scheduleId, payload.travelDate, runMode, true);
       const bounds = await reservationRepository.resolveRunSegmentBounds(
@@ -226,6 +235,16 @@ export class ReservationService {
 
     if (originCode === destCode) {
       throw createHttpError('Origin and destination cannot be the same', 400);
+    }
+
+    if (
+      payload.passengers.length < 1 ||
+      payload.passengers.length > CORRIDOR_CONSTANTS.maxPassengersPerBooking
+    ) {
+      throw createHttpError(
+        `Bookings support between 1 and ${CORRIDOR_CONSTANTS.maxPassengersPerBooking} passengers`,
+        400
+      );
     }
 
     const seatIds = payload.passengers.map((p) => p.seatId);
@@ -454,6 +473,9 @@ export class ReservationService {
             originCode,
             destCode,
             seats: seatLabels,
+            paymentStatus: 'CONFIRMED',
+            paymentMode: 'SIMULATED',
+            totalFareInr: fareBreakdown.totalFareInr,
           },
           dedupeKey: `BOOKING_CONFIRMED:${newBookingId}`,
         },

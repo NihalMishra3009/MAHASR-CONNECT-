@@ -21,10 +21,15 @@ import { Platform } from 'react-native';
 import { FALLBACK_MAHSR_STATIONS } from '../constants/stations';
 import { setI18nLanguage } from '../i18n';
 import { ApiError, apiClient } from '../services/apiClient';
+import { signOutGoogleSilently } from '../services/firebaseGoogleAuth';
 import { signOutFirebaseSilently } from '../services/firebasePhoneAuth';
 import { reconcileClockSnapshot, reconcileRunSimulation } from '../services/clockSync';
 import { evaluateDataFreshness, OfflineStore } from '../services/offlineStore';
 import { realtimeClient, RealtimeEnvelope } from '../services/realtimeClient';
+import {
+  presentPaymentConfirmation,
+  seedSeenPaymentNotifications,
+} from '../services/paymentNotifications';
 import {
   AccessibilityPrefs,
   AppNotification,
@@ -133,6 +138,7 @@ interface AppContextValue {
     fullName?: string;
   }) => Promise<void>;
   authenticateWithFirebasePhoneToken: (idToken: string, fullName?: string) => Promise<void>;
+  authenticateWithFirebaseGoogle: (idToken: string) => Promise<void>;
   continueAsGuest: (fullName?: string, lang?: LanguageCode) => Promise<void>;
   signOut: () => Promise<void>;
   setLanguage: (lang: LanguageCode) => Promise<void>;
@@ -144,7 +150,7 @@ interface AppContextValue {
     accessibilityPrefs?: Partial<AccessibilityPrefs>;
   }) => Promise<void>;
   refreshBookings: () => Promise<void>;
-  refreshNotifications: () => Promise<void>;
+  refreshNotifications: (opts?: { announceConfirmedBookingId?: string }) => Promise<void>;
   refreshSimulation: (
     scheduleId: number,
     scope?: { trainRunId?: number; runDate?: string; runMode?: RunMode }
@@ -275,6 +281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (cachedBookings.length > 0) setBookings(cachedBookings);
     if (cachedNotifs.notifications.length > 0) {
+      void seedSeenPaymentNotifications(cachedNotifs.notifications);
       setNotifications(cachedNotifs.notifications);
       setUnreadCount(cachedNotifs.unreadCount);
     }
@@ -408,25 +415,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const refreshNotifications = useCallback(async () => {
-    try {
-      const res = await apiClient.getNotifications();
-      setIsOnline(true);
-      setNotifications(res.notifications);
-      setUnreadCount(res.unreadCount);
-      if (activeUserIdRef.current) {
-        await offlineStore.saveNotifications(
-          activeUserIdRef.current,
-          res.notifications,
-          res.unreadCount
+  const refreshNotifications = useCallback(
+    async (opts?: { announceConfirmedBookingId?: string }) => {
+      try {
+        const res = await apiClient.getNotifications();
+        setIsOnline(true);
+        const targetBookingId = opts?.announceConfirmedBookingId;
+        const confirmedToAnnounce = targetBookingId
+          ? res.notifications.find(
+              (n) => n.eventType === 'BOOKING_CONFIRMED' && n.bookingId === targetBookingId
+            )
+          : undefined;
+        await seedSeenPaymentNotifications(
+          confirmedToAnnounce
+            ? res.notifications.filter((n) => n.id !== confirmedToAnnounce.id)
+            : res.notifications
         );
+        if (confirmedToAnnounce) {
+          void presentPaymentConfirmation(confirmedToAnnounce);
+        }
+        setNotifications(res.notifications);
+        setUnreadCount(res.unreadCount);
+        if (activeUserIdRef.current) {
+          await offlineStore.saveNotifications(
+            activeUserIdRef.current,
+            res.notifications,
+            res.unreadCount
+          );
+        }
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 401)) {
+          setIsOnline(false);
+        }
       }
-    } catch (err) {
-      if (!(err instanceof ApiError && err.status === 401)) {
-        setIsOnline(false);
-      }
-    }
-  }, []);
+    },
+    []
+  );
 
   const refreshClock = useCallback(async () => {
     try {
@@ -727,6 +751,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           seenBannerIds.current.add(notif.id);
           setBannerNotification(notif);
         }
+        void presentPaymentConfirmation(notif);
       }
 
       if (
@@ -872,6 +897,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [applyAuthSession, language]
   );
 
+  const authenticateWithFirebaseGoogle = useCallback(
+    async (idToken: string) => {
+      const res = await apiClient.authenticateWithFirebaseGoogle({
+        idToken,
+        preferredLanguage: language,
+      });
+      await applyAuthSession(res.token, res.user);
+    },
+    [applyAuthSession, language]
+  );
+
   const continueAsGuest = useCallback(
     async (fullName?: string, lang?: LanguageCode) => {
       const res = await apiClient.guestSession(fullName, lang ?? language);
@@ -884,6 +920,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const prevUid = activeUserIdRef.current;
     realtimeClient.disconnect();
     apiClient.setToken(null);
+    await signOutGoogleSilently();
     await signOutFirebaseSilently();
     await clearSecureToken();
     await AsyncStorage.removeItem(STORAGE_USER_KEY);
@@ -1177,6 +1214,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       requestPhoneOtp,
       verifyPhoneOtp,
       authenticateWithFirebasePhoneToken,
+      authenticateWithFirebaseGoogle,
       continueAsGuest,
       signOut,
       setLanguage,
@@ -1230,6 +1268,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       requestPhoneOtp,
       verifyPhoneOtp,
       authenticateWithFirebasePhoneToken,
+      authenticateWithFirebaseGoogle,
       continueAsGuest,
       signOut,
       setLanguage,

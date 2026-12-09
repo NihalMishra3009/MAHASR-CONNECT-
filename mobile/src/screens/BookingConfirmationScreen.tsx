@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { AppButton } from '../components/AppButton';
 import { AppCard } from '../components/AppCard';
@@ -28,27 +28,114 @@ export const BookingConfirmationScreen: React.FC = () => {
   const route = useRoute<ConfirmRoute>();
   const navigation = useNavigation<ConfirmNav>();
   const { bookingId } = route.params;
-  const { setSelectedBookingId } = useApp();
+  const { bookings, setSelectedBookingId } = useApp();
 
-  const [booking, setBooking] = useState<BookingDetail | null>(null);
+  const [booking, setBooking] = useState<BookingDetail | null>(
+    () => bookings.find((b) => b.id === bookingId) ?? null
+  );
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
+  const loadBooking = useCallback(() => {
+    setLoading(true);
+    setLoadFailed(false);
     setSelectedBookingId(bookingId);
     apiClient
       .getBooking(bookingId)
       .then((res) => setBooking(res.booking))
       .catch(() => {
-        // Ignore offline/network error so loading state settles cleanly
+        const cached = bookings.find((b) => b.id === bookingId) ?? null;
+        if (cached) {
+          setBooking(cached);
+        } else {
+          setLoadFailed(true);
+        }
       })
       .finally(() => setLoading(false));
-  }, [bookingId, setSelectedBookingId]);
+  }, [bookingId, bookings, setSelectedBookingId]);
 
-  if (loading || !booking) {
+  useEffect(() => {
+    loadBooking();
+  }, [loadBooking]);
+
+  const exitToHomeOrTickets = useCallback(
+    (tab: 'HomeTab' | 'TicketsTab' = 'HomeTab') => {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainTabs', params: { screen: tab } }],
+      });
+    },
+    [navigation]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        const targetTab =
+          booking && booking.paymentStatus !== 'CONFIRMED' ? 'TicketsTab' : 'HomeTab';
+        exitToHomeOrTickets(targetTab);
+        return true;
+      });
+      return () => sub.remove();
+    }, [booking, exitToHomeOrTickets])
+  );
+
+  if (loading && !booking) {
     return (
       <ScreenContainer title={t('bookingConfirm.loadingTitle')}>
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={COLORS.accent} />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
+  if (!booking) {
+    return (
+      <ScreenContainer
+        title={t('bookingConfirm.loadingTitle')}
+        onBack={() => exitToHomeOrTickets('TicketsTab')}
+      >
+        <View style={styles.centerBox}>
+          <Text style={styles.heroTitle}>{t('common.retry')}</Text>
+          <Text style={styles.heroSub}>
+            {loadFailed
+              ? t('bookingConfirm.loadErrorBody')
+              : t('bookingConfirm.unpaidBody')}
+          </Text>
+          <AppButton title={t('common.retry')} onPress={loadBooking} compact />
+          <AppButton
+            title={t('bookingConfirm.myTicketsBtn')}
+            variant="secondary"
+            compact
+            onPress={() => exitToHomeOrTickets('TicketsTab')}
+          />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
+  if (booking.paymentStatus !== 'CONFIRMED') {
+    return (
+      <ScreenContainer
+        title={t('bookingConfirm.unpaidTitle')}
+        subtitle={t('bookingConfirm.refLabel', { ref: booking.bookingRef })}
+        onBack={() => exitToHomeOrTickets('TicketsTab')}
+      >
+        <View style={styles.centerBox}>
+          <StatusBadge
+            label={booking.paymentStatus}
+            color={COLORS.warning}
+            backgroundColor={COLORS.warningMuted}
+          />
+          <Text style={styles.heroTitle}>{booking.paymentStatus}</Text>
+          <Text style={styles.heroSub}>{t('bookingConfirm.unpaidBody')}</Text>
+          <AppButton
+            title={t('bookingConfirm.myTicketsBtn')}
+            variant="secondary"
+            compact
+            onPress={() => exitToHomeOrTickets('TicketsTab')}
+          />
         </View>
       </ScreenContainer>
     );
@@ -65,7 +152,12 @@ export const BookingConfirmationScreen: React.FC = () => {
     <ScreenContainer
       title={t('bookingConfirm.title')}
       subtitle={t('bookingConfirm.refLabel', { ref: booking.bookingRef })}
-      onBack={() => navigation.navigate('MainTabs', { screen: 'HomeTab' })}
+      onBack={() =>
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'MainTabs', params: { screen: 'HomeTab' } }],
+        })
+      }
     >
       <Animated.View entering={ZoomIn.duration(360)} style={styles.heroCenter}>
         <View style={styles.checkRing}>
@@ -76,6 +168,7 @@ export const BookingConfirmationScreen: React.FC = () => {
           {t('bookingConfirm.heroSub')} <Text style={styles.refCode}>{booking.bookingRef}</Text>
         </Text>
         <StatusBadge label={t('bookingConfirm.badge')} />
+        <Text style={styles.simulatedHint}>{t('bookingConfirm.simulatedNote')}</Text>
       </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(100).duration(320)} style={styles.gap}>
@@ -176,6 +269,7 @@ export const BookingConfirmationScreen: React.FC = () => {
             onPress={() =>
               navigation.navigate('MainTabs', {
                 screen: 'StationTab',
+                params: { stationCode: booking.origin.code, bookingId: booking.id },
               })
             }
           />
@@ -222,6 +316,12 @@ const styles = StyleSheet.create({
   heroSub: {
     ...TYPOGRAPHY.body,
     color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  simulatedHint: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textMuted,
+    textAlign: 'center',
   },
   refCode: {
     color: COLORS.accent,

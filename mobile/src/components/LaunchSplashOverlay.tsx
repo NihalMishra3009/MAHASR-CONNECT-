@@ -74,10 +74,10 @@ export const LaunchSplashOverlay: React.FC = () => {
 
       <LinearGradient
         colors={[
-          'rgba(9, 14, 22, 0.35)',
-          'rgba(9, 14, 22, 0.25)',
-          'rgba(9, 14, 22, 0.78)',
-          'rgba(9, 14, 22, 0.96)',
+          'rgba(255, 255, 255, 0.35)',
+          'rgba(255, 255, 255, 0.25)',
+          'rgba(255, 255, 255, 0.78)',
+          'rgba(255, 255, 255, 0.96)',
         ]}
         locations={[0, 0.42, 0.76, 1]}
         style={StyleSheet.absoluteFill}
@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: RADII.pill,
-    backgroundColor: 'rgba(9, 14, 22, 0.72)',
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
     borderWidth: 1,
     borderColor: COLORS.accentBorder,
     marginBottom: SPACING.md,

@@ -51,7 +51,7 @@ export const TrainDetailsScreen: React.FC = () => {
           contentFit="cover"
         />
         <LinearGradient
-          colors={['rgba(9,14,22,0.2)', 'rgba(9,14,22,0.92)']}
+          colors={['rgba(255,255,255,0.2)', 'rgba(255,255,255,0.92)']}
           style={styles.heroGrad}
         />
         <View style={styles.heroBody}>

@@ -23,6 +23,11 @@ import { useApp } from '../context/AppContext';
 import { LANGUAGE_META } from '../i18n';
 import { ApiError } from '../services/apiClient';
 import {
+  FirebaseGoogleAuthError,
+  FirebaseGoogleCancelledError,
+  signInWithFirebaseGoogle,
+} from '../services/firebaseGoogleAuth';
+import {
   FirebasePhoneAuthError,
   PhoneConfirmationHandle,
   sendFirebasePhoneOtp,
@@ -55,6 +60,7 @@ export const SplashOnboardingScreen: React.FC = () => {
     language,
     setLanguage,
     authenticateWithFirebasePhoneToken,
+    authenticateWithFirebaseGoogle,
     signIn,
     register,
     continueAsGuest,
@@ -106,12 +112,35 @@ export const SplashOnboardingScreen: React.FC = () => {
   };
 
   const handleGuest = async () => {
+    if (loading) return;
     setError(null);
     setLoading(true);
     try {
       await continueAsGuest(undefined, language);
     } catch (e) {
       setError((e as Error).message || t('auth.errors.genericAuthFailed'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (loading) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const idToken = await signInWithFirebaseGoogle();
+      await authenticateWithFirebaseGoogle(idToken);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e) {
+      if (e instanceof FirebaseGoogleCancelledError) {
+        return;
+      }
+      if (e instanceof FirebaseGoogleAuthError) {
+        setError(t(`auth.errors.${e.translationKey}`));
+      } else {
+        setError((e as Error).message || t('auth.errors.genericAuthFailed'));
+      }
     } finally {
       setLoading(false);
     }
@@ -301,13 +330,13 @@ export const SplashOnboardingScreen: React.FC = () => {
         transition={250}
       />
 
-      {/* Dark navy cinematic tint for crisp foreground legibility */}
+      {/* White photo overlay for crisp foreground legibility */}
       <LinearGradient
         colors={[
-          'rgba(9, 14, 22, 0.42)',
-          'rgba(9, 14, 22, 0.22)',
-          'rgba(9, 14, 22, 0.78)',
-          'rgba(9, 14, 22, 0.96)',
+          'rgba(255, 255, 255, 0.42)',
+          'rgba(255, 255, 255, 0.22)',
+          'rgba(255, 255, 255, 0.78)',
+          'rgba(255, 255, 255, 0.96)',
         ]}
         locations={[0, 0.34, 0.65, 1]}
         style={StyleSheet.absoluteFill}
@@ -353,6 +382,14 @@ export const SplashOnboardingScreen: React.FC = () => {
               </Pressable>
             ) : (
               <View style={styles.corridorPill}>
+                <LinearGradient
+                  colors={['#7000F5', '#3045EE', '#00CFE8']}
+                  locations={[0, 0.5, 1]}
+                  start={{ x: 0, y: 0.33 }}
+                  end={{ x: 1, y: 0.67 }}
+                  pointerEvents="none"
+                  style={styles.corridorGradient}
+                />
                 <View style={styles.corridorDot} />
                 <Text style={styles.corridorPillText}>{t('welcome.corridorBadge')}</Text>
               </View>
@@ -381,6 +418,20 @@ export const SplashOnboardingScreen: React.FC = () => {
                   }}
                   icon={<Ionicons name="call-outline" size={19} color={COLORS.bg} />}
                 />
+
+                <Pressable
+                  onPress={() => void handleGoogleSignIn()}
+                  disabled={loading}
+                  style={({ pressed }) => [
+                    styles.guestButton,
+                    pressed && styles.guestButtonPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('welcome.continueGoogle')}
+                >
+                  <Ionicons name="logo-google" size={18} color={COLORS.textPrimary} />
+                  <Text style={styles.guestButtonText}>{t('welcome.continueGoogle')}</Text>
+                </Pressable>
 
                 <Pressable
                   onPress={() => void handleGuest()}
@@ -664,12 +715,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: 'rgba(9, 14, 22, 0.72)',
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
     borderWidth: 1,
     borderColor: COLORS.accentBorder,
     borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 6,
+  },
+  corridorGradient: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: RADII.pill,
+    opacity: 0.24,
   },
   corridorDot: {
     width: 6,
@@ -686,7 +746,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(9, 14, 22, 0.78)',
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADII.pill,
@@ -739,7 +799,7 @@ const styles = StyleSheet.create({
   },
   langChip: {
     flex: 1,
-    backgroundColor: 'rgba(20, 35, 51, 0.84)',
+    backgroundColor: 'rgba(255, 255, 255, 0.84)',
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -752,7 +812,7 @@ const styles = StyleSheet.create({
   },
   langChipActive: {
     borderColor: COLORS.accent,
-    backgroundColor: 'rgba(105, 214, 176, 0.16)',
+    backgroundColor: 'rgba(237, 233, 254, 0.16)',
   },
   langNative: {
     fontSize: 13,
@@ -772,7 +832,7 @@ const styles = StyleSheet.create({
   guestButton: {
     minHeight: 48,
     borderRadius: RADII.md,
-    backgroundColor: 'rgba(20, 35, 51, 0.78)',
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
     borderWidth: 1,
     borderColor: COLORS.border,
     flexDirection: 'row',
@@ -795,7 +855,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
   },
   authSheet: {
-    backgroundColor: 'rgba(14, 23, 36, 0.94)',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -896,7 +956,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.warningMuted,
     borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: 'rgba(245, 176, 65, 0.45)',
+    borderColor: 'rgba(146, 64, 14, 0.45)',
     padding: SPACING.md,
     gap: 4,
   },
